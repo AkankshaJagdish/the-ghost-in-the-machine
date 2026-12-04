@@ -1,5 +1,5 @@
 {
-  "generic": "The house had been quiet for years, or so everyone believed. Each evening the air grew colder near the windows, and the lamps dimmed without a hand to touch them. Something lingered in the corners, patient and curious, as if waiting for someone to notice it. Floorboards creaked in a slow rhythm, like footsteps pacing a familiar path. A faint whisper drifted through the rooms, never quite words, never quite silence. By midnight the shadows seemed to lean closer, gentle but insistent. Whoever lived here was never truly alone, and the ghost, lonely for company, had finally decided to say hello.",
+  "generic": "The house had been quiet for years, or so everyone believed. Each evening the air grew colder near the windows, and the lamps dimmed without a hand to touch them. Something lingered in the corners, patient and curious, as if waiting for someone to notice it. Floorboards creaked in a slow rhythm, like footsteps pacing a familiar path. A faint whisper drifted through the rooms, never quite words, never quite silence. Dust drifted in patterns that almost resembled a gentle, searching hand. A faint scent of old candle smoke lingered where nothing had burned. The silence was attentive, as if the room itself were listening. Shadows gathered along the baseboards and leaned toward anyone who stood still. By midnight the light wavered softly, as though something passed in front of it. Your own footsteps echoed a half second after you stopped moving, and the curtains stirred without any draft to account for them. Time seemed to thicken, and each minute stretched like cold breath. You felt watched, though never unkindly, only with patient curiosity, the way a lonely host watches a guest. Whoever lived here was never truly alone, and the ghost, lonely for company, had finally decided to say hello.",
   "opening": "Tonight the room feels different, as though it has been holding its breath.",
   "beats": {
     "sofa": "On the {position} sofa, the cushion slowly sinks, as if someone unseen has settled in to watch you.",
@@ -9,10 +9,26 @@
     "mirror": "In the {position} mirror, your reflection lingers a moment after you move.",
     "lamp": "The {position} lamp flickers in a steady rhythm, like a signal from far away.",
     "painting": "The eyes in the {position} painting follow you, patient and unblinking.",
-    "tv": "The {position} screen hums, showing nothing but a faint, familiar shape.",
+    "tv": "The {position} tv screen hums, showing nothing but a faint, familiar shape.",
     "bed": "The {position} bed sheets smooth themselves, as though tucking in a guest.",
     "table": "On the {position} table, a cold ring forms where no cup has rested.",
     "bookshelf": "Along the {position} bookshelf, a single book slides out and waits to be read."
   },
-  "closing": "And when the candles gutter low, you realize the ghost never left. It was only waiting for you to see it."
+  "closing": "And when the candles gutter low, you realize the ghost never left. It was only waiting for you to see it.",
+  "atmosphere": [
+    "The air carries a chill that no heater in the house can explain.",
+    "Somewhere beyond the walls, a clock ticks a little too slowly.",
+    "Dust drifts in patterns that almost resemble a gentle, searching hand.",
+    "A faint scent of old candle smoke lingers where nothing has burned.",
+    "The silence here is attentive, as if the room itself were listening.",
+    "Shadows gather along the baseboards and lean toward whoever stands still.",
+    "Every creak of the floor sounds like a polite attempt to be noticed.",
+    "The light wavers softly, as though something passes in front of it.",
+    "You feel watched, though never unkindly, only with patient curiosity.",
+    "A low hum settles under the quiet, almost a lullaby in a forgotten key.",
+    "Time seems to thicken here, and each minute stretches like cold breath.",
+    "Your own footsteps echo a half second after you stop moving.",
+    "The curtains stir without any draft to account for them.",
+    "Whatever lives here has been alone a very long time, and it shows."
+  ]
 }

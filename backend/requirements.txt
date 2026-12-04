@@ -1,0 +1,12 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+sqlalchemy>=2.0
+alembic>=1.13
+psycopg[binary]>=3.1
+pillow>=10.3
+python-multipart>=0.0.9
+httpx>=0.27
+pytest>=8.0
+hypothesis>=6.100
+# Optional, not installed by default: onnxruntime or torch + a lightweight SAM checkpoint (see SAM_MODEL_PATH).

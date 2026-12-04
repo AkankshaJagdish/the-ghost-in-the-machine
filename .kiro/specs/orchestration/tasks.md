@@ -1,10 +1,10 @@
 # Orchestration Spec: Tasks
 
-- [ ] Asset library loader
-- [ ] Haunting Engine and property tests
-- [ ] Scene Composition agent and scene JSON schema
-- [ ] QA agent and repair step
-- [ ] Orchestrator with stage error handling
-- [ ] DB models and run persistence
-- [ ] FastAPI endpoints
+- [x] Asset library loader
+- [x] Haunting Engine and property tests
+- [x] Scene Composition agent and scene JSON schema
+- [x] QA agent and repair step
+- [x] Orchestrator with stage error handling
+- [x] DB models and run persistence
+- [x] FastAPI endpoints
 - [ ] End-to-end tests with fallbacks
