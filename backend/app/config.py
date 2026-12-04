@@ -29,6 +29,8 @@ class Settings:
     sam_model_path: str = ""
     cors_origins: tuple[str, ...] = ("http://localhost:3000",)
     auto_create_tables: bool = True
+    rate_limit_per_minute: int = 20
+    trust_forwarded_for: bool = False
 
     @property
     def max_upload_bytes(self) -> int:
@@ -46,4 +48,6 @@ class Settings:
             sam_model_path=os.environ.get("SAM_MODEL_PATH", ""),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             auto_create_tables=os.environ.get("AUTO_CREATE_TABLES", "true").lower() == "true",
+            rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", 20),
+            trust_forwarded_for=os.environ.get("TRUST_FORWARDED_FOR", "false").lower() == "true",
         )

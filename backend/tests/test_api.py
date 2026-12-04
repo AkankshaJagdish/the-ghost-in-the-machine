@@ -122,3 +122,50 @@ def test_alembic_migration_matches_models(tmp_path):
     )
     insp = inspect(create_engine(f"sqlite:///{db}"))
     assert {"uploads", "scenes", "stories"} <= set(insp.get_table_names())
+
+
+def test_oversized_content_length_rejected_before_parsing(client):
+    headers = {"content-type": "multipart/form-data; boundary=b"}
+    r = client.post("/api/haunt", content=b"x" * (2 * 1024 * 1024), headers=headers)
+    assert r.status_code == 413
+
+
+def test_oversized_streamed_body_rejected():
+    app = create_app(Settings(database_url="sqlite://", max_upload_mb=1))
+
+    def chunks():
+        for _ in range(40):
+            yield b"x" * (64 * 1024)  # no content-length: chunked
+
+    with TestClient(app) as c:
+        r = c.post("/api/haunt", content=chunks(), headers={"content-type": "multipart/form-data; boundary=b"})
+    assert r.status_code == 413
+
+
+def test_rate_limit_returns_429_with_retry_after():
+    app = create_app(Settings(database_url="sqlite://", max_upload_mb=1, rate_limit_per_minute=3))
+    with TestClient(app) as c:
+        codes = [c.post("/api/haunt/default").status_code for _ in range(5)]
+        assert codes == [200, 200, 200, 429, 429]
+        assert c.post("/api/haunt/default").headers["retry-after"] == "60"
+        assert c.get("/api/health").status_code == 200  # reads are not limited
+
+
+def test_rate_limit_keyed_by_forwarded_ip_only_when_trusted():
+    def codes(trust):
+        app = create_app(Settings(database_url="sqlite://", rate_limit_per_minute=1, trust_forwarded_for=trust))
+        with TestClient(app) as c:
+            ips = ("1.1.1.1", "2.2.2.2")
+            return [c.post("/api/haunt/default", headers={"x-forwarded-for": ip}).status_code for ip in ips]
+
+    assert codes(True) == [200, 200]
+    assert codes(False) == [200, 429]
+
+
+def test_rate_limiter_window_expires():
+    from app.limits import RateLimiter
+
+    rl = RateLimiter(2, window=10)
+    assert rl.allow("a", 0) and rl.allow("a", 1) and not rl.allow("a", 2)
+    assert rl.allow("a", 11)
+    assert RateLimiter(0).allow("a")

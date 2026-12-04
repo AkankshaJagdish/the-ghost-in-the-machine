@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { BodyTooLargeError, maxBodyBytes, readCapped } from "@/lib/bodyLimit";
 
 export const dynamic = "force-dynamic";
 
@@ -16,18 +17,23 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const type = req.headers.get("content-type");
   if (type) headers.set("content-type", type);
   const hasBody = req.method === "POST";
+  // The backend sits behind this proxy, so pass the caller's address for per-client rate limiting.
+  const client = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (client) headers.set("x-forwarded-for", client);
   try {
+    const body = hasBody ? await readCapped(req, maxBodyBytes()) : undefined;
     const upstream = await fetch(`${base}/api/${joined}`, {
       method: req.method,
       headers,
-      body: hasBody ? await req.arrayBuffer() : undefined,
+      body,
       cache: "no-store",
     });
     return new Response(upstream.body, {
       status: upstream.status,
       headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) return Response.json({ detail: "Upload is too large" }, { status: 413 });
     return Response.json({ detail: "The haunted machinery is unreachable" }, { status: 502 });
   }
 }

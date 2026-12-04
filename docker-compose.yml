@@ -3,7 +3,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-ghost}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ghost}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-ghost}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -11,13 +11,16 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ghost}"]
       interval: 5s
       retries: 10
-    ports:
-      - "5432:5432"
+    # No published port: only the backend reaches the database, over the compose network.
   backend:
     build: ./backend
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-ghost}:${POSTGRES_PASSWORD:-ghost}@db:5432/${POSTGRES_DB:-ghost}
+      # Schema comes from Alembic only (see backend/Dockerfile CMD), never from create_all.
+      AUTO_CREATE_TABLES: "false"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ghost}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ghost}
     depends_on:
       db:
         condition: service_healthy

@@ -1,6 +1,6 @@
 # The Ghost in the Machine
 
-Upload a photo of a room. The app detects objects, places haunting effects on them, writes a short ghost story, and renders an interactive 3D haunted scene in the browser. Built for Kiroween 2026.
+Upload a photo of a room. With SAM weights configured the app detects objects in the photo; without them it uses placeholder objects that do not depend on the image content. It places haunting effects on those objects, writes a short ghost story, and renders an interactive 3D haunted scene in the browser. Built for Kiroween 2026.
 
 Status: backend and frontend pass automated tests and build. Real browser rendering, Postgres, Docker and the SAM detector have not been tested. See [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
@@ -31,6 +31,8 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 - `backend/app/haunting/`: Haunting Engine, placement rules and asset library.
 - `backend/app/crew/orchestrator.py`: runs the stages, with fallback and one QA repair.
 - `frontend/src/`: upload UI, scene viewer, fallback scene, API proxy. The LLM key never reaches the browser.
+- Request limits: the proxy and an ASGI middleware reject bodies over `MAX_UPLOAD_MB` (plus 64 KB multipart framing) with 413 before parsing. Over-limit `POST /api/haunt*` calls get 429 with `Retry-After`. Behind the proxy without `TRUST_FORWARDED_FOR`, all callers share one limit bucket.
+- Scene links: `GET /api/scenes/{id}` is intentionally unauthenticated. IDs are 128-bit random, so a scene is shared by link, like an unlisted URL. Scenes hold only generated content, never the uploaded photo.
 - Endpoints: `POST /api/haunt`, `POST /api/haunt/default`, `GET /api/scenes/{id}`, `GET /api/health`.
 
 ## Environment variables
@@ -42,6 +44,8 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 | `LLM_MODEL`, `LLM_BASE_URL` | LLM model and OpenAI-compatible base URL | `gpt-4o-mini`, OpenAI |
 | `SAM_MODEL_PATH` | MobileSAM checkpoint; needs torch | empty, heuristic detector |
 | `MAX_UPLOAD_MB` | Upload limit | 8 |
+| `RATE_LIMIT_PER_MINUTE` | Per-client limit on `POST /api/haunt*`, in memory per process; 0 disables | 20 |
+| `TRUST_FORWARDED_FOR` | Key the limit on `X-Forwarded-For` (only behind a proxy you control) | `false` |
 | `CORS_ORIGINS` | Comma-separated origins | `http://localhost:3000` |
 | `AUTO_CREATE_TABLES` | Create tables at startup | `true` |
 | `BACKEND_URL` | Frontend proxy target, server only | `http://localhost:8000` |
