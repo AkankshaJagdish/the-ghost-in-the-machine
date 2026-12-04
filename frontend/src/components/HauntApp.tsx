@@ -3,10 +3,11 @@
 import { SiteFooter } from "@/components/SiteFooter";
 import { useEffect, useRef, useState } from "react";
 import { hauntDefault, hauntPhoto } from "@/lib/api";
+import { prepareImageForUpload } from "@/lib/imageResize";
 import type { HauntResponse } from "@/lib/types";
 import { BeforeAfter } from "./BeforeAfter";
 import { Hero } from "./Hero";
-import { SceneView } from "./SceneView";
+import { HauntedPhoto } from "./HauntedPhoto";
 import { Upload } from "./Upload";
 
 export function HauntApp() {
@@ -45,14 +46,14 @@ export function HauntApp() {
           <Upload
             busy={busy}
             error={error}
-            onSubmit={(f) => void run(() => hauntPhoto(f), f)}
+            onSubmit={(f) => void run(async () => hauntPhoto(await prepareImageForUpload(f)), f)}
             onUseDefault={() => void run(hauntDefault, null)}
           />
         </div>
         {result && (
           <>
             <BeforeAfter photoUrl={photoUrl} />
-            <SceneView result={result} />
+            <HauntedPhoto result={result} photoUrl={photoUrl} />
           </>
         )}
       </main>

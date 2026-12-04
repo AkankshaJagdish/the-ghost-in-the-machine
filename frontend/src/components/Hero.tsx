@@ -1,13 +1,8 @@
-import { SoundToggle } from "./SoundToggle";
-
 export function Hero({ onStart }: { onStart: () => void }) {
   return (
     <header className="hero">
       <div className="fog fog-a" aria-hidden="true" />
       <div className="fog fog-b" aria-hidden="true" />
-      <div className="hero-bar">
-        <SoundToggle />
-      </div>
       <div className="hero-body">
         <div className="ghost" aria-hidden="true">
           <div className="ghost-eyes" />

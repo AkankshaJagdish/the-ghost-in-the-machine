@@ -1,43 +1,31 @@
-/** Generated ambient drone via WebAudio. No audio files, no autoplay: start() must follow a user gesture. */
-export interface Ambience {
-  start(): void;
-  stop(): void;
-}
-
-export function createAmbience(): Ambience | null {
+/**
+ * One short, browser-generated sound for a story reveal (about 0.7 s). No audio files, no loop,
+ * no ambient bed. Callers must invoke it from a user gesture and only when the user opted in.
+ */
+export function playReveal(): void {
+  if (typeof window === "undefined") return;
   const Ctor: typeof AudioContext | undefined =
-    typeof window === "undefined"
-      ? undefined
-      : (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext);
-  if (!Ctor) return null;
-  let ctx: AudioContext | null = null;
-  let gain: GainNode | null = null;
-
-  return {
-    start() {
-      if (ctx) {
-        void ctx.resume();
-        gain?.gain.setTargetAtTime(0.05, ctx.currentTime, 0.4);
-        return;
-      }
-      ctx = new Ctor();
-      gain = ctx.createGain();
-      gain.gain.value = 0;
-      gain.connect(ctx.destination);
-      [55, 82.4, 110.7].forEach((freq, i) => {
-        const osc = ctx!.createOscillator();
-        osc.type = i === 2 ? "triangle" : "sine";
-        osc.frequency.value = freq;
-        osc.connect(gain!);
-        osc.start();
-      });
-      gain.gain.setTargetAtTime(0.05, ctx.currentTime, 0.4);
-    },
-    stop() {
-      if (!ctx || !gain) return;
-      gain.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
-      const c = ctx;
-      window.setTimeout(() => void c.suspend(), 600);
-    },
-  };
+    window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return;
+  try {
+    const ctx = new Ctor();
+    const t = ctx.currentTime;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.06, t + 0.15);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+    gain.connect(ctx.destination);
+    [392, 587.3].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * (i ? 0.8 : 0.9), t + 0.7);
+      osc.connect(gain);
+      osc.start(t);
+      osc.stop(t + 0.75);
+    });
+    window.setTimeout(() => void ctx.close(), 1000);
+  } catch {
+    // Audio is optional. Ignore failures.
+  }
 }
