@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import time
 from collections import defaultdict, deque
@@ -14,6 +15,38 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 OVERHEAD_BYTES = 64 * 1024
 MAX_KEYS = 10_000
 LIMITED_PATHS = ("/api/haunt", "/api/haunt/default")
+EXEMPT_GET_PATHS = ("/api/health", "/api/ready")
+TOKEN_HEADER = b"x-ghost-proxy-token"
+CLIENT_HEADER = b"x-ghost-client-ip"
+TRUSTED_SCOPE_KEY = "ghost_proxy_trusted"
+
+
+class ProxyAuthMiddleware:
+    """Requires the shared secret on /api/* so only the frontend proxy can name a client address.
+
+    GET /api/health and /api/ready stay open for platform probes. CORS preflights pass through. With an empty
+    secret this does nothing and no request is marked trusted.
+    """
+
+    def __init__(self, app: ASGIApp, secret: str) -> None:
+        self.app = app
+        self.secret = secret.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not self.secret:
+            await self.app(scope, receive, send)
+            return
+        path, method = scope["path"], scope["method"]
+        if not path.startswith("/api/") or method == "OPTIONS" or (method == "GET" and path in EXEMPT_GET_PATHS):
+            await self.app(scope, receive, send)
+            return
+        given = dict(scope["headers"]).get(TOKEN_HEADER, b"")
+        if not hmac.compare_digest(given, self.secret):
+            response = JSONResponse(status_code=403, content={"detail": "Forbidden"})
+            await response(scope, receive, send)
+            return
+        scope[TRUSTED_SCOPE_KEY] = True
+        await self.app(scope, receive, send)
 
 
 class BodyLimitMiddleware:
@@ -143,14 +176,24 @@ def client_key(peer: str | None, forwarded_for: str | None, trusted: tuple[Netwo
 
 
 class RateLimitMiddleware:
-    def __init__(self, app: ASGIApp, limiter: RateLimiter, trusted_proxies: tuple[Network, ...] = ()) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        limiter: RateLimiter,
+        trusted_proxies: tuple[Network, ...] = (),
+        global_limiter: RateLimiter | None = None,
+    ) -> None:
         self.app = app
         self.limiter = limiter
         self.trusted = trusted_proxies
+        self.global_limiter = global_limiter
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in LIMITED_PATHS:
-            if not self.limiter.allow(self._key(scope)):
+            allowed = self.limiter.allow(self._key(scope)) and (
+                self.global_limiter is None or self.global_limiter.allow("global")
+            )
+            if not allowed:
                 response = JSONResponse(
                     status_code=429,
                     content={"detail": "Too many requests. The ghosts need a moment."},
@@ -162,6 +205,13 @@ class RateLimitMiddleware:
 
     def _key(self, scope: Scope) -> str:
         client = scope.get("client")
+        peer = client[0] if client else None
         headers = dict(scope["headers"])
+        if scope.get(TRUSTED_SCOPE_KEY):
+            # A valid shared secret proves the frontend proxy sent this, so its single address header is believed.
+            claimed = headers.get(CLIENT_HEADER)
+            ip = _parse_ip(claimed.decode("latin-1")) if claimed else None
+            if ip:
+                return str(ip)
         fwd = headers.get(b"x-forwarded-for")
-        return client_key(client[0] if client else None, fwd.decode("latin-1") if fwd else None, self.trusted)
+        return client_key(peer, fwd.decode("latin-1") if fwd else None, self.trusted)

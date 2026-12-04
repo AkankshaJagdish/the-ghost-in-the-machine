@@ -75,7 +75,8 @@ Run it: `cd frontend && npm ci && npx playwright install chromium && E2E_BASE_UR
 ### Other
 - New `GET /api/ready` (database check, 503 if unreachable or unmigrated) with two tests. It is not exposed through the frontend proxy.
 - `make lint test build scan`: ruff clean, 68 backend tests passed (1 skipped), 6 script tests passed, 25 vitest passed, build OK, secret scan OK (with no `.env` in the tree).
-- `npm audit` reports postcss issues pulled in by `next@15`; the fix requires `next@16`, a breaking upgrade that was not made.
+- `npm audit` PostCSS advisories (GHSA-qx2v-qp2m-jg93, GHSA-6g55-p6wh-862q, GHSA-fxqj-rqcc-2cmp, GHSA-r28c-9q8g-f849): before, `2 vulnerabilities (1 moderate, 1 high)`, postcss <=8.5.22 nested under `next@15.5.29` (next pins 8.4.31), with `npm audit fix --force` offering only `next@16.5.0`. Mitigation applied without Next 16: `overrides: {"next": {"postcss": "^8.5.34"}}` in `frontend/package.json`, lockfile regenerated. After: `found 0 vulnerabilities`; `npm ls postcss` shows 8.5.34 under next; tsc, eslint, vitest (33 tests) and `npm run build` pass. The advisories concern PostCSS parsing and stringifying CSS and source maps. PostCSS runs in Next at build time on this repo's own CSS, not on user input at runtime, so exposure was build-time only. Note this forces a newer PostCSS than Next 15 declares; `next build` succeeded, but Next does not officially test that pairing.
+- Proxy hardening (FEAT-001): `PROXY_SHARED_SECRET` (403 without `x-ghost-proxy-token` on `/api/*` except GET health and ready), single `x-ghost-client-ip` believed only with a valid token, and `GLOBAL_RATE_LIMIT_PER_MINUTE` as a bound. Render's X-Forwarded-For behaviour is not documented and is not assumed.
 
 ## Final run (FEAT-004, after all release changes)
 

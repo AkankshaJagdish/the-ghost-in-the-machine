@@ -32,6 +32,8 @@ services:
       YOLO_MODEL_PATH: ${YOLO_MODEL_PATH:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
+      GLOBAL_RATE_LIMIT_PER_MINUTE: ${GLOBAL_RATE_LIMIT_PER_MINUTE:-0}
+      PROXY_SHARED_SECRET: ${PROXY_SHARED_SECRET:?set PROXY_SHARED_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       # Believe X-Forwarded-For only from the frontend container (fixed address below).
       TRUSTED_PROXIES: 172.28.0.10/32
@@ -47,6 +49,7 @@ services:
     build: ./frontend
     environment:
       BACKEND_URL: http://backend:8000
+      PROXY_SHARED_SECRET: ${PROXY_SHARED_SECRET:?set PROXY_SHARED_SECRET in .env}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
       # Set to 1 when a reverse proxy you control sits in front of the frontend.
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}

@@ -32,7 +32,7 @@ With a Render API key the same steps can be scripted, but that path was not trie
 
 ## docker-compose
 ```bash
-cp .env.example .env     # set POSTGRES_PASSWORD, optionally LLM_API_KEY
+cp .env.example .env     # set POSTGRES_PASSWORD and PROXY_SHARED_SECRET, optionally LLM_API_KEY
 docker compose up --build
 ```
 Services: `db` (postgres:16-alpine, healthcheck), `backend` (uvicorn on 8000), `frontend` (next start on 3000, `BACKEND_URL=http://backend:8000`).
@@ -56,14 +56,14 @@ In compose, the backend image runs `alembic upgrade head` before starting and `A
 - Expose only the frontend publicly. `BACKEND_URL` and `LLM_API_KEY` are server-side only.
 - Set `CORS_ORIGINS` to the public frontend origin if the backend is exposed.
 - The frontend image runs `npm ci` and `npm run build` inside the image; both images built under Podman.
-- Compose requires `POSTGRES_PASSWORD` (no default) and does not publish port 5432. Containers run as non-root users.
+- Compose requires `POSTGRES_PASSWORD` and `PROXY_SHARED_SECRET` (no defaults) and does not publish port 5432. Containers run as non-root users.
 - Health: `GET /api/health` (process up) and `GET /api/ready` (database reachable and migrated, 503 otherwise) on the backend, reachable on `127.0.0.1:8000`. Neither `ready` nor `openapi.json` is exposed through the frontend proxy.
 - YOLO: `pip install -r backend/requirements-vision.txt` in the image, mount a weights file (for example `yolo11n.pt`) and set `YOLO_MODEL_PATH`. Weights are not downloaded at runtime and are not in git.
 - SAM: needs torch and mobile_sam installed in the backend image and a checkpoint mounted at `SAM_MODEL_PATH`. Not included.
 
 ## Verify a deployment
 ```bash
-cp .env.example .env            # set POSTGRES_PASSWORD
+cp .env.example .env            # set POSTGRES_PASSWORD and PROXY_SHARED_SECRET
 scripts/compose_smoke.sh        # build, up, readiness, networking, proxy routes, Postgres rows,
                                 # Playwright, restart persistence, rate limit; removes the volume at the end
 # COMPOSE=podman-compose scripts/compose_smoke.sh   for Podman

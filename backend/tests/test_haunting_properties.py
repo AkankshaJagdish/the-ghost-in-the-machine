@@ -103,3 +103,10 @@ def test_asset_use_limit():
     ]
     ps = place_assets(objs, LIB, 1)
     assert len(ps) == 2
+
+
+@given(xff=st.text(max_size=80), peer=st.sampled_from(["8.8.8.8", "203.0.113.9", "::1", "testclient"]))
+def test_client_key_ignores_forwarded_header_from_untrusted_peer(xff, peer):
+    from app.limits import client_key, parse_trusted_proxies
+
+    assert client_key(peer, xff, parse_trusted_proxies(["172.28.0.10/32"])) == peer

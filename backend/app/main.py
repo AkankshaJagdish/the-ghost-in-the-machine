@@ -18,7 +18,14 @@ from app.agents.vision import Detector, build_detector
 from app.config import Settings
 from app.crew.orchestrator import CrewResult, run_crew
 from app.db import Base, SceneRecord, StoryRecord, Upload, make_engine, make_session_factory
-from app.limits import OVERHEAD_BYTES, BodyLimitMiddleware, RateLimiter, RateLimitMiddleware, parse_trusted_proxies
+from app.limits import (
+    OVERHEAD_BYTES,
+    BodyLimitMiddleware,
+    ProxyAuthMiddleware,
+    RateLimiter,
+    RateLimitMiddleware,
+    parse_trusted_proxies,
+)
 from app.schemas import HauntResponse
 from app.validation import UploadError, validate_image
 
@@ -63,8 +70,16 @@ def create_app(
     )
     # Last added runs first: oversized bodies, then excess requests, are rejected before any parsing.
     limiter = RateLimiter(cfg.rate_limit_per_minute)
-    app.add_middleware(RateLimitMiddleware, limiter=limiter, trusted_proxies=parse_trusted_proxies(cfg.trusted_proxies))
+    global_limiter = RateLimiter(cfg.global_rate_limit_per_minute) if cfg.global_rate_limit_per_minute > 0 else None
+    app.add_middleware(
+        RateLimitMiddleware,
+        limiter=limiter,
+        trusted_proxies=parse_trusted_proxies(cfg.trusted_proxies),
+        global_limiter=global_limiter,
+    )
     app.add_middleware(BodyLimitMiddleware, max_body=cfg.max_upload_bytes + OVERHEAD_BYTES)
+    # Outermost: callers without the shared secret are refused before anything else looks at them.
+    app.add_middleware(ProxyAuthMiddleware, secret=cfg.proxy_shared_secret)
 
     def get_db() -> Iterator[Session]:
         session = factory()

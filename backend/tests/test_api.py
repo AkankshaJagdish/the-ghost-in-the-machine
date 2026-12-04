@@ -236,3 +236,60 @@ def test_rate_limiter_caps_fresh_keys():
     for i in range(limits.MAX_KEYS + 50):
         assert rl.allow(f"k{i}", now=1.0)
     assert len(rl._hits) <= limits.MAX_KEYS
+
+
+SECRET = "-".join(["test", "proxy", "token"])
+AUTH = {"x-ghost-proxy-token": SECRET}
+
+
+def _secured(**kw):
+    return TestClient(create_app(Settings(database_url="sqlite://", proxy_shared_secret=SECRET, **kw)))
+
+
+def test_proxy_token_required_on_api():
+    with _secured() as c:
+        assert c.post("/api/haunt/default").status_code == 403
+        assert c.post("/api/haunt/default", headers={"x-ghost-proxy-token": "wrong"}).status_code == 403
+        assert c.get("/api/scenes/abc").status_code == 403
+        assert c.post("/api/haunt/default", headers=AUTH).status_code == 200
+
+
+def test_health_and_ready_exempt_from_proxy_token():
+    with _secured() as c:
+        assert c.get("/api/health").status_code == 200
+        assert c.get("/api/ready").status_code == 200
+
+
+def test_client_ip_header_ignored_without_token():
+    app = create_app(Settings(database_url="sqlite://", rate_limit_per_minute=1))  # no secret configured
+    with TestClient(app) as c:
+        codes = [
+            c.post("/api/haunt/default", headers={"x-ghost-client-ip": ip}).status_code for ip in ("1.1.1.1", "2.2.2.2")
+        ]
+    assert codes == [200, 429]  # both fall into the socket peer's bucket
+
+
+def test_valid_token_gives_separate_buckets_per_claimed_client():
+    with _secured(rate_limit_per_minute=1) as c:
+
+        def post(ip):
+            return c.post("/api/haunt/default", headers={**AUTH, "x-ghost-client-ip": ip}).status_code
+
+        assert [post("1.1.1.1"), post("2.2.2.2"), post("1.1.1.1")] == [200, 200, 429]
+        assert post("not-an-ip") == 200  # invalid claim: bucket on the peer
+        assert post("also bad") == 429
+
+
+def test_global_rate_limit_spans_clients():
+    with _secured(rate_limit_per_minute=100, global_rate_limit_per_minute=2) as c:
+        codes = []
+        for ip in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
+            r = c.post("/api/haunt/default", headers={**AUTH, "x-ghost-client-ip": ip})
+            codes.append(r.status_code)
+        assert codes == [200, 200, 429]
+        assert r.headers["retry-after"] == "60"
+        assert c.get("/api/health").status_code == 200
+
+
+def test_secret_not_in_settings_repr():
+    assert SECRET not in repr(Settings(proxy_shared_secret=SECRET))

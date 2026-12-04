@@ -53,6 +53,10 @@ class Settings:
     cors_origins: tuple[str, ...] = ("http://localhost:3000",)
     auto_create_tables: bool = True
     rate_limit_per_minute: int = 20
+    # Across all clients, POST /api/haunt*: a bound on CPU use if per-client keys are defeated. 0 disables.
+    global_rate_limit_per_minute: int = 0
+    # Shared with the frontend proxy. When set, /api/* (except health and ready) needs header x-ghost-proxy-token.
+    proxy_shared_secret: str = field(default="", repr=False)
     # CIDRs or IPs of proxies whose X-Forwarded-For is believed. Empty: the header is ignored.
     trusted_proxies: tuple[str, ...] = ()
 
@@ -75,5 +79,7 @@ class Settings:
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             auto_create_tables=os.environ.get("AUTO_CREATE_TABLES", "true").lower() == "true",
             rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", 20),
+            global_rate_limit_per_minute=_int("GLOBAL_RATE_LIMIT_PER_MINUTE", 0),
+            proxy_shared_secret=os.environ.get("PROXY_SHARED_SECRET", "").strip(),
             trusted_proxies=tuple(p.strip() for p in os.environ.get("TRUSTED_PROXIES", "").split(",") if p.strip()),
         )

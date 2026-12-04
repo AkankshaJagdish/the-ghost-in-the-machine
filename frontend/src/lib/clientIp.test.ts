@@ -18,3 +18,13 @@ describe("clientIp", () => {
     expect(clientIp("<script>", {})).toBeNull();
   });
 });
+
+describe("clientIp spoofing", () => {
+  it("ignores any number of caller-prepended entries", () => {
+    expect(clientIp("1.1.1.1, 2.2.2.2, 3.3.3.3, 9.9.9.9", {})).toBe("9.9.9.9");
+    expect(clientIp("1.1.1.1, 2.2.2.2, 3.3.3.3, 9.9.9.9, 10.0.0.2", { TRUSTED_PROXY_HOPS: "2" })).toBe("9.9.9.9");
+  });
+  it("returns null when the picked entry is not an address", () => {
+    expect(clientIp("9.9.9.9, evil", {})).toBeNull();
+  });
+});
