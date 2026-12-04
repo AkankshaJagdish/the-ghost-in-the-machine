@@ -1,0 +1,9 @@
+line-length = 120
+target-version = "py311"
+src = [".", "tests"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+
+[lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File"]

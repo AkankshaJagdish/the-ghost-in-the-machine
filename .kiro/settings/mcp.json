@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "haunting-assets": {
+      "command": "python3",
+      "args": ["scripts/asset_mcp_server.py"],
+      "env": {},
+      "disabled": false,
+      "autoApprove": ["list_assets", "get_template"]
+    }
+  }
+}

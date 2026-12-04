@@ -1,0 +1,34 @@
+name: ghost-in-the-machine
+description: Multi-agent haunting pipeline
+steering: [coding-standards, agent-behavior]
+stages:
+  - id: vision
+    agent: Vision Agent
+    spec: specs/vision
+    input: validated_image
+    output: detected_objects
+    on_failure: default_room
+  - id: haunting
+    agent: Haunting Engine
+    spec: specs/orchestration
+    input: detected_objects
+    output: placements
+    on_failure: default_room
+  - id: narrative
+    agent: Narrative Agent
+    spec: specs/narrative
+    input: [detected_objects, placements]
+    output: narrative
+    on_failure: template_narrative
+  - id: scene
+    agent: Scene Composition Agent
+    spec: specs/orchestration
+    input: [detected_objects, placements, narrative]
+    output: scene_json
+    on_failure: default_room
+  - id: qa
+    agent: QA Agent
+    spec: specs/orchestration
+    input: [detected_objects, placements, narrative, scene_json]
+    output: qa_report
+    on_failure: repair_once_then_default_room

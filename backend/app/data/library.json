@@ -1,0 +1,11 @@
+{
+  "assets": [
+    {"id": "ghost-sofa-sitter", "name": "Seated Silhouette", "compatible_labels": ["sofa", "chair"], "effect": "ghost", "model": "ghost"},
+    {"id": "window-handprint", "name": "Misted Handprint", "compatible_labels": ["window", "door"], "effect": "fog", "model": "handprint"},
+    {"id": "mirror-reflection", "name": "Wrong Reflection", "compatible_labels": ["mirror"], "effect": "shimmer", "model": "ghost"},
+    {"id": "lamp-flicker", "name": "Flickering Glow", "compatible_labels": ["lamp"], "effect": "flicker", "model": "candle"},
+    {"id": "painting-eyes", "name": "Watching Eyes", "compatible_labels": ["painting", "tv"], "effect": "glow", "model": "eyes"},
+    {"id": "bed-shadow", "name": "Lingering Shadow", "compatible_labels": ["bed", "table"], "effect": "shadow", "model": "ghost"},
+    {"id": "shelf-whisper", "name": "Whispering Book", "compatible_labels": ["bookshelf"], "effect": "float", "model": "book"}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "Pre-commit Tests",
+  "version": "1.0.0",
+  "description": "Run the test suite before the agent finishes a commit",
+  "when": { "type": "preToolUse", "toolTypes": ["shell"] },
+  "then": { "type": "askAgent", "prompt": "If the shell command is a `git commit`, first run `make test` and abort the commit if any test fails." }
+}
