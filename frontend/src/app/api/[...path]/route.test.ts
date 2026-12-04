@@ -34,7 +34,7 @@ const spoof = {
 };
 
 describe("proxy route", () => {
-  it("does not forward caller-supplied identity headers verbatim, with or without a secret", async () => {
+  it("drops caller identity headers and uses the last forwarded entry with hops 0, with or without a secret", async () => {
     const req = () => new Request("http://x/api/haunt/default", { method: "POST", headers: spoof });
     await POST(req() as never, ctx("haunt/default"));
     let h = sent();
@@ -51,6 +51,27 @@ describe("proxy route", () => {
     expect(h.get("x-ghost-proxy-token")).toBe("real-secret");
     expect(h.get("x-ghost-client-ip")).toBe("9.9.9.9");
     expect(h.get("x-forwarded-for")).toBe("9.9.9.9");
+  });
+
+  it("accepts a single caller-supplied entry as-is with hops 0 (compose without a reverse proxy)", async () => {
+    await POST(
+      new Request("http://x/api/haunt/default", { method: "POST", headers: { "x-forwarded-for": "9.9.9.9" } }) as never,
+      ctx("haunt/default"),
+    );
+    expect(sent().get("x-forwarded-for")).toBe("9.9.9.9");
+  });
+
+  it("with hops 1 ignores the caller-prepended entry and uses the edge-appended one", async () => {
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    vi.stubEnv("PROXY_SHARED_SECRET", "real-secret");
+    await POST(
+      new Request("http://x/api/haunt/default", {
+        method: "POST",
+        headers: { "x-forwarded-for": "6.6.6.6, 203.0.113.7" },
+      }) as never,
+      ctx("haunt/default"),
+    );
+    expect(sent().get("x-ghost-client-ip")).toBe("203.0.113.7");
   });
 
   it("sends the token but no client address when none can be derived", async () => {

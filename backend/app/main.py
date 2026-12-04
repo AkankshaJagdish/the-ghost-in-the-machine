@@ -69,7 +69,13 @@ def create_app(
             Base.metadata.create_all(engine)
         yield
 
-    app = FastAPI(title="The Ghost in the Machine", lifespan=lifespan)
+    if not cfg.proxy_shared_secret:
+        logging.getLogger("uvicorn.error").warning(
+            "PROXY_SHARED_SECRET is empty: backend auth is off and any caller can name its own client address."
+        )
+    # /docs and /openapi.json sit outside /api/ and skip the token check, so hide them when auth is on.
+    docs_off = {"docs_url": None, "redoc_url": None, "openapi_url": None} if cfg.proxy_shared_secret else {}
+    app = FastAPI(title="The Ghost in the Machine", lifespan=lifespan, **docs_off)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),

@@ -292,5 +292,12 @@ def test_global_rate_limit_spans_clients():
         assert c.get("/api/health").status_code == 200
 
 
+def test_docs_hidden_when_secret_set_and_shown_otherwise():
+    with TestClient(create_app(Settings(database_url="sqlite://", proxy_shared_secret=SECRET))) as c:
+        assert c.get("/openapi.json").status_code == 404 and c.get("/docs").status_code == 404
+    with TestClient(create_app(Settings(database_url="sqlite://"))) as c:
+        assert c.get("/openapi.json").status_code == 200
+
+
 def test_secret_not_in_settings_repr():
     assert SECRET not in repr(Settings(proxy_shared_secret=SECRET))

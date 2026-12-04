@@ -31,7 +31,7 @@ services:
       # defaults apply (detector yolo, weights baked in at /app/models/yolo11n.pt, strict startup).
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
-      GLOBAL_RATE_LIMIT_PER_MINUTE: ${GLOBAL_RATE_LIMIT_PER_MINUTE:-0}
+      GLOBAL_RATE_LIMIT_PER_MINUTE: ${GLOBAL_RATE_LIMIT_PER_MINUTE:-60}
       PROXY_SHARED_SECRET: ${PROXY_SHARED_SECRET:?set PROXY_SHARED_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       # Believe X-Forwarded-For only from the frontend container (fixed address below).

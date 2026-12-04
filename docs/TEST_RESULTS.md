@@ -12,8 +12,8 @@ Run on the final tree, no `.env` committed (a throwaway `.env` with random value
 | Lint (Python) | `ruff check backend scripts` | All checks passed |
 | Lint (frontend) | `npm run lint` (eslint) | Pass |
 | Type check | `cd frontend && npx tsc --noEmit` | Pass |
-| Python tests incl. Hypothesis | `pytest scripts`; `pytest backend/tests` | 14 passed; 91 passed |
-| Frontend tests | `npm test` (vitest) | 11 files, 41 tests passed |
+| Python tests incl. Hypothesis | `pytest scripts`; `pytest backend/tests` | 14 passed; 92 passed, 1 skipped |
+| Frontend tests | `npm test` (vitest) | 11 files, 43 tests passed |
 | Production build | `npm run build` (next build) | Compiled |
 | Secret scan | `python scripts/scan_secrets.py` | OK, no hardcoded secrets |
 | Render Blueprint check | `scripts/check_render_blueprint.py` | `render.yaml: OK` (checked against the published schema, not applied on Render) |
