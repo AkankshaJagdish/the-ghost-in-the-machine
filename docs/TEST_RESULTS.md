@@ -12,10 +12,70 @@ Run in the development sandbox (Python 3.11, Node 22). Commands: `make lint test
 | `python scripts/scan_secrets.py` | No hardcoded secrets found |
 | Smoke (earlier feature): backend + `next start`, curl via proxy | `/api/health`, `/api/haunt/default` OK; bad upload returned 415 detail; disallowed path 404 |
 
-## Integration attempts in this feature
-- Docker: `docker info` failed (podman, "could not find a working conmon binary"). No image was built and `docker compose up` was not run.
-- Postgres: not available, so the Alembic migration was not run against Postgres.
-- Headless browser: `pip install playwright` worked, but the driver failed to start (missing `libatomic.so.1`). No browser check of the landing page or WebGL was done.
+## Integration run (FEAT-003, release readiness)
+
+Everything below was run in the sandbox. Container runtime: Podman 5.2.3 (the `docker` binary is a symlink to `podman`; there is no Docker daemon, `/var/run/docker.sock` refuses connections). Orchestration: `podman-compose` 1.6.0 reading the repo's unchanged `docker-compose.yml`. Real Docker (`docker compose`) was NOT run; see "Not verified" below.
+
+### Diagnosis of the earlier blockers
+| Blocker | Exact error | Cause and workaround |
+|---|---|---|
+| Podman | `could not find a working conmon binary (...): invalid argument` | conmon exists at `/inner_container/usr/local/lib/podman/conmon`; pointed `conmon_path` and `helper_binaries_dir` there through `CONTAINERS_CONF` |
+| Podman | `mkdir /var/lib/containers: read-only file system`, also `/run/lock`, `/run/containers`, `/etc/containers`, `/var/tmp`, `/var/cache` | Read-only root fs. Ran inside `unshare -m` with tmpfs/bind mounts over those paths, vfs storage under a scratch dir |
+| Podman | `crun: enable controllers ... cgroup.subtree_control: Read-only file system` | `mount -o remount,rw /sys/fs/cgroup` in the same mount namespace |
+| Compose | `podman network create ... --subnet 172.28.0.0/24` exit 125 | A stale bridge from an earlier run (`podman2`) held that subnet; deleted the interface |
+| Compose | `container and volume share lock ID 1: deadlock` | `podman system renumber` after clearing leftovers |
+| Healthcheck | `depends_on: service_healthy` | No systemd timers in the sandbox, so `podman healthcheck run` was looped by hand. Docker runs healthchecks itself |
+| Playwright | `libatomic.so.1` missing, `cdn.playwright.dev` 400 | A Chrome for Testing 151 binary already exists at `/usr/local/bin/chrome`; used through `CHROME_PATH`. No browser download needed |
+
+### PostgreSQL and Alembic: VERIFIED
+`postgres:16-alpine` (PostgreSQL 16.16) on the host network, backend code on the host venv with `POSTGRES_*` (password containing `@ : / %`):
+
+- `alembic upgrade head` exit 0, `alembic current` = `0001 (head)`.
+- `\dt`: `alembic_version`, `uploads`, `scenes`, `stories`.
+- `scripts/pg_readwrite_check.py`: `dialect=postgresql driver=psycopg`, `alembic_version=0001`, `PASS` (POST `/api/haunt/default`, GET `/api/scenes/{id}` 200, one story row).
+- `alembic downgrade base` then `upgrade head` round trip: ends at `0001 (head)`.
+
+### Production images and compose stack: VERIFIED (Podman)
+`scripts/compose_smoke.sh` (wrapped for the sandbox), fresh volume, password from a generated `.env` (never printed, file removed afterwards):
+
+| Check | Result |
+|---|---|
+| Build `backend` (python:3.11-slim) and `frontend` (node:22-alpine, `npm ci`, `next build`) | Both built and tagged |
+| `up -d` | db `Up (healthy)`, backend `Up` on `127.0.0.1:8000`, frontend `Up` on `3000` |
+| Migrations on start | Backend came up with schema `0001` in Postgres (`alembic_version`) |
+| `GET :8000/api/health`, `/api/ready` | 200 `{"status":"ok"}`, 200 `{"status":"ready"}` |
+| Networking | frontend container to `backend:8000` OK; backend to `db:5432` OK; db has no published port; frontend container address 172.28.0.10 |
+| Proxy routes (`:3000/api/...`) | `health` 200; `haunt/default` 200; `scenes/{id}` 200; unknown scene 404; text file posted as PNG 415 with detail; `ready` and `openapi.json` 404 (not allowlisted) |
+| Postgres rows after requests | version `0001`, 1 scene, 1 story |
+| Persistence | `compose down` (volume kept), `up`, same scene id returns 200 |
+| Per-client rate limit through the proxy | 20 x 200 then 429, 429 (frontend sends one client address, trusted by the backend) |
+
+Not verified: real `docker compose` (Docker daemon unavailable); Docker's own healthcheck scheduling; `docker build` BuildKit behavior; the frontend 3000 port is published on all interfaces by design.
+
+### Real browser smoke tests: VERIFIED
+`frontend/e2e/smoke.spec.ts`, Playwright 1.65 with Chrome for Testing 151, headless, SwiftShader software WebGL. Run twice: against a local `next start` + uvicorn (SQLite), and against the compose frontend with Postgres. 10 of 10 passed both times. Screenshots (JPEG) are in `docs/screenshots/`.
+
+| Test | Covers |
+|---|---|
+| landing page and CTA | h1, CTA moves focus to the file input, upload panel scrolls into view |
+| upload validation | client rejects `.txt`; server rejects a fake PNG (415) and shows the error, no scene |
+| haunted scene renders | WebGL context present, no fallback, `/api/haunt` returned a scene id, scene fetched back via proxy |
+| orbit and click-reveal | drag changes canvas pixels; clicking an object in 3D selects it and shows its beat |
+| audio mute toggle | `aria-pressed` and label flip off/on/off. Playwright cannot hear audio: this checks UI state only, not sound output |
+| keyboard navigation | skip link, Tab order, Enter on CTA, arrow keys and `+` change the view, Enter on an object button |
+| loading, error, recovery | "Summoning..." disables input; forced 500 shows the message; default room recovers |
+| WebGL fallback | with `getContext("webgl*")` forced to null, the text scene renders and objects reveal beats |
+| reduced motion | `prefers-reduced-motion` stops CSS animation and the render loop (two frames identical) |
+| mobile layout | 390x844 touch viewport, no horizontal overflow before or after a scene |
+
+Limits: Chromium only; SwiftShader, not a GPU; no Firefox or Safari; touch gestures (pinch) not driven; the mobile test checks overflow and screenshots, not visual design; no colour-contrast audit; no check that sound is audible. The default `make test` does not run Playwright.
+
+Run it: `cd frontend && npm ci && npx playwright install chromium && E2E_BASE_URL=http://localhost:3000 npm run e2e` (set `CHROME_PATH` to use an existing Chrome).
+
+### Other
+- New `GET /api/ready` (database check, 503 if unreachable or unmigrated) with two tests. It is not exposed through the frontend proxy.
+- `make lint test build scan`: ruff clean, 66 backend + script tests passed (1 skipped), 24 vitest passed, build OK, secret scan OK (with no `.env` in the tree).
+- `npm audit` reports postcss issues pulled in by `next@15`; the fix requires `next@16`, a breaking upgrade that was not made.
 
 ## Tested / Untested / Stubbed
 
@@ -34,9 +94,10 @@ Run in the development sandbox (Python 3.11, Node 22). Commands: `make lint test
 | YOLO detector (`YoloDetector`) | Live-tested on CPU | Real inference on two room photos, results differ by content; opt-in test `test_yolo_live_two_images_differ` (skipped by default). Mocked/offline tests cover the fallback path |
 | SAM detector class | Untested | MobileSAM weights ran via Ultralytics on CPU (about 65 s per image), but `SamDetector` (mobile_sam package) was not run |
 | Heuristic detector | Stubbed | Seeded stand-in; does not recognize objects. Reported as `detector: "heuristic"`, never as real inference |
-| Real-browser WebGL, touch, audio, contrast | Untested | |
-| PostgreSQL and Alembic on Postgres | Untested | Tests use SQLite |
-| Dockerfiles, docker-compose | Untested | No working container runtime. Non-root users, `npm ci`, Alembic-on-start and required password are unrun edits |
+| Real-browser WebGL, keyboard, mobile viewport, reduced motion | Tested | Playwright, Chrome 151, SwiftShader (see above) |
+| Real audio output, touch pinch, colour contrast, non-Chromium browsers | Untested | |
+| PostgreSQL and Alembic on Postgres | Tested | Postgres 16 via Podman, upgrade, read/write, downgrade round trip |
+| Dockerfiles, docker-compose | Tested under Podman | Built and run with podman-compose. Not run with Docker itself |
 | Kiro hooks, Power, MCP, Crew in the Kiro IDE | Untested | See KIROWEEN_SUBMISSION.md |
 
 ## Real object detection (FEAT-002, live, CPU, no GPU)

@@ -20,6 +20,18 @@ def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
+def test_ready(client):
+    r = client.get("/api/ready")
+    assert r.status_code == 200 and r.json() == {"status": "ready"}
+
+
+def test_ready_reports_unmigrated_database():
+    cfg = Settings(database_url="sqlite://", llm_api_key="", auto_create_tables=False)
+    with TestClient(create_app(cfg)) as c:
+        r = c.get("/api/ready")
+    assert r.status_code == 503 and r.json() == {"status": "unavailable"}
+
+
 def test_haunt_roundtrip(client):
     r = post(client, make_image())
     assert r.status_code == 200

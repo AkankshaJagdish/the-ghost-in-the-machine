@@ -9,6 +9,8 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.agents.narrative import NarrativeProvider, build_provider
@@ -106,6 +108,17 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/ready")
+    def ready() -> JSONResponse:
+        """Readiness: the process is up and the database answers and has been migrated."""
+        try:
+            with engine.connect() as conn:
+                conn.execute(select(SceneRecord.id).limit(1))
+        except SQLAlchemyError as exc:
+            log.warning("readiness check failed: %s", type(exc).__name__)
+            return JSONResponse(status_code=503, content={"status": "unavailable"})
+        return JSONResponse(content={"status": "ready"})
 
     @app.post("/api/haunt", response_model=HauntResponse)
     def haunt(file: UploadFile = File(...), db: Session = Depends(get_db)) -> HauntResponse:
