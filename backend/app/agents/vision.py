@@ -115,6 +115,56 @@ class SamDetector:
         return out
 
 
+# COCO class names mapped onto the supported label set. COCO has no window, door, mirror, lamp,
+# painting or bookshelf class, so those labels are never produced by this detector.
+COCO_TO_LABEL: dict[str, str] = {
+    "couch": "sofa",
+    "chair": "chair",
+    "tv": "tv",
+    "bed": "bed",
+    "dining table": "table",
+}
+
+
+class YoloDetector:
+    """Real CPU object detector (Ultralytics YOLO, COCO classes) mapped to the Vision Agent
+    contract. Needs the optional deps in backend/requirements-vision.txt and a local weights file.
+    Weights are never downloaded at runtime."""
+
+    name = "yolo"
+
+    def __init__(self, weights: str, min_conf: float = 0.25) -> None:
+        import os
+
+        if not weights or not os.path.isfile(weights):
+            raise DetectorUnavailableError("YOLO weights file not found")
+        try:
+            from ultralytics import YOLO  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise DetectorUnavailableError("ultralytics not installed") from exc
+        try:
+            self._model = YOLO(weights)
+        except Exception as exc:
+            raise DetectorUnavailableError("could not load YOLO weights") from exc
+        self._min_conf = min_conf
+
+    def detect(self, image: Image.Image) -> list[DetectedObject]:
+        result = self._model.predict(image.convert("RGB"), conf=self._min_conf, device="cpu", verbose=False)[0]
+        width, height = image.size
+        names = result.names
+        out: list[DetectedObject] = []
+        for box in result.boxes:
+            label = COCO_TO_LABEL.get(names[int(box.cls)])
+            if label is None:
+                continue
+            x1, y1, x2, y2 = (float(v) for v in box.xyxy[0])
+            w, h = min((x2 - x1) / width, 1.0), min((y2 - y1) / height, 1.0)
+            if w <= 0 or h <= 0:
+                continue
+            out.append(_obj(len(out), label, float(box.conf), x1 / width, y1 / height, w, h))
+        return sorted(out, key=lambda o: -o.confidence)[:12]
+
+
 def _label_from_geometry(x: float, y: float, w: float, h: float) -> str:
     aspect = w / h
     if y < 0.3 and aspect > 1.1:
@@ -132,12 +182,16 @@ def _label_from_geometry(x: float, y: float, w: float, h: float) -> str:
     return "lamp"
 
 
-def build_detector(sam_model_path: str = "") -> Detector:
-    if sam_model_path:
-        try:
+def build_detector(sam_model_path: str = "", kind: str = "auto", yolo_model_path: str = "") -> Detector:
+    """kind: auto (SAM if a path is set, else YOLO if a path is set, else heuristic), sam, yolo, heuristic.
+    Unavailable detectors fall back to the heuristic stand-in with a warning."""
+    try:
+        if kind == "yolo" or (kind == "auto" and yolo_model_path and not sam_model_path):
+            return YoloDetector(yolo_model_path)
+        if kind == "sam" or (kind == "auto" and sam_model_path):
             return SamDetector(sam_model_path)
-        except DetectorUnavailableError as exc:
-            log.warning("SAM unavailable, using heuristic detector: %s", exc)
+    except DetectorUnavailableError as exc:
+        log.warning("%s detector unavailable, using heuristic stand-in: %s", kind, exc)
     return HeuristicDetector()
 
 

@@ -26,4 +26,5 @@ In compose, the backend image runs `alembic upgrade head` before starting and `A
 - Set `CORS_ORIGINS` to the public frontend origin if the backend is exposed.
 - The frontend image runs `npm ci` and `npm run build` inside the image; this build is unverified.
 - Compose requires `POSTGRES_PASSWORD` (no default) and does not publish port 5432. Containers run as non-root users. None of this has been run.
+- YOLO: `pip install -r backend/requirements-vision.txt` in the image, mount a weights file (for example `yolo11n.pt`) and set `YOLO_MODEL_PATH`. Weights are not downloaded at runtime and are not in git.
 - SAM: needs torch and mobile_sam installed in the backend image and a checkpoint mounted at `SAM_MODEL_PATH`. Not included.

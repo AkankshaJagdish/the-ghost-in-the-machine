@@ -244,3 +244,30 @@ def test_library_copy_matches_power():
     assert json.loads((DATA_DIR / "narrative.json").read_text()) == json.loads(
         (power / "templates/narrative.json").read_text()
     )
+
+
+def test_build_detector_yolo_missing_weights_falls_back(tmp_path):
+    assert build_detector("", "yolo", str(tmp_path / "missing.pt")).name == "heuristic"
+    assert build_detector("", "heuristic").name == "heuristic"
+
+
+def test_yolo_live_two_images_differ():
+    """LIVE, opt-in: needs ultralytics, YOLO_MODEL_PATH and two images in VISION_TEST_IMAGES (comma separated)."""
+    import os
+
+    pytest.importorskip("ultralytics")
+    weights = os.environ.get("YOLO_MODEL_PATH", "")
+    paths = [p for p in os.environ.get("VISION_TEST_IMAGES", "").split(",") if p]
+    if not weights or len(paths) < 2:
+        pytest.skip("set YOLO_MODEL_PATH and VISION_TEST_IMAGES=a.jpg,b.jpg to run")
+    from PIL import Image
+
+    det = build_detector("", "yolo", weights)
+    assert det.name == "yolo"
+    results = []
+    for p in paths:
+        with Image.open(p) as im:
+            r = run_vision(im.convert("RGB"), det)
+        assert r.detector == "yolo" and not r.fallback
+        results.append(sorted((o.label, o.bbox.x, o.bbox.y) for o in r.objects))
+    assert results[0] != results[1]

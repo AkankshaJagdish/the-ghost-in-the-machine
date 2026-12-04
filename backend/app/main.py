@@ -43,7 +43,7 @@ def create_app(
     cfg = settings or Settings.from_env()
     engine = make_engine(cfg.database_url)
     factory = make_session_factory(engine)
-    det = detector or build_detector(cfg.sam_model_path)
+    det = detector or build_detector(cfg.sam_model_path, cfg.detector, cfg.yolo_model_path)
     prov = provider or build_provider(cfg)
 
     @asynccontextmanager

@@ -1,8 +1,8 @@
 # The Ghost in the Machine
 
-Upload a photo of a room. With SAM weights configured the app detects objects in the photo; without them it uses placeholder objects that do not depend on the image content. It places haunting effects on those objects, writes a short ghost story, and renders an interactive 3D haunted scene in the browser. Built for Kiroween 2026.
+Upload a photo of a room. With a YOLO weights file configured (`YOLO_MODEL_PATH`, optional deps in `backend/requirements-vision.txt`) the app detects couches, chairs, TVs, beds and tables in the photo; without them it uses placeholder objects that do not depend on the image content. It places haunting effects on those objects, writes a short ghost story, and renders an interactive 3D haunted scene in the browser. Built for Kiroween 2026.
 
-Status: backend and frontend pass automated tests and build. Real browser rendering, Postgres, Docker and the SAM detector have not been tested. See [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+Status: backend and frontend pass automated tests and build. Real browser rendering, Postgres and Docker have not been tested. The YOLO detector was run on real room photos on CPU; the MobileSAM-based detector class was not run. See [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 ## Quickstart
 
@@ -42,6 +42,8 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 | `DATABASE_URL` | SQLAlchemy URL | `sqlite:///./ghost.db` |
 | `LLM_API_KEY` | Narrative LLM key (server only) | empty, template narrative |
 | `LLM_MODEL`, `LLM_BASE_URL` | LLM model and OpenAI-compatible base URL | `gpt-4o-mini`, OpenAI |
+| `DETECTOR` | `auto`, `sam`, `yolo` or `heuristic` | `auto` |
+| `YOLO_MODEL_PATH` | Local YOLO weights file (COCO); needs `backend/requirements-vision.txt` | empty, heuristic detector |
 | `SAM_MODEL_PATH` | MobileSAM checkpoint; needs torch | empty, heuristic detector |
 | `MAX_UPLOAD_MB` | Upload limit | 8 |
 | `RATE_LIMIT_PER_MINUTE` | Per-client limit on `POST /api/haunt*`, in memory per process; 0 disables | 20 |
