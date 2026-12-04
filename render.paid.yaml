@@ -1,3 +1,8 @@
+# PAID FALLBACK topology (not the default). Use only on a workspace with paid plans:
+#   backend = private service (pserv, plan 1c-2g) running the heavy torch image, frontend = free web service.
+# This is the file that failed on a free account with "Create private service ghost-backend (service type is
+# not available for this plan)". The default free deployment is render.yaml. To use this one, pick it as the
+# Blueprint path in Render and build the backend from backend/Dockerfile.torch (set dockerfilePath below).
 # Render Blueprint: CPU-only deployment, HTTPS terminated by Render on the frontend's onrender.com URL.
 # NOT deployed: no Render credential was present when this was written. See docs/DEPLOYMENT.md.
 # Every field used here is listed in https://render.com/docs/blueprint-spec (checked by scripts/check_render_blueprint.py).
@@ -32,7 +37,7 @@ services:
     runtime: docker
     region: oregon
     dockerContext: ./backend
-    dockerfilePath: ./backend/Dockerfile
+    dockerfilePath: ./backend/Dockerfile.torch
     plan: 1c-2g
     envVars:
       - fromGroup: ghost-shared

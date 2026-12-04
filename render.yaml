@@ -1,0 +1,95 @@
+# Render Blueprint, FREE topology: nothing here needs a paid plan or a card.
+#   ghost-frontend (free web)  --HTTPS, x-ghost-proxy-token-->  ghost-backend (free web, public URL)
+#   ghost-backend  --private network-->  ghost-db (free Postgres)
+# Why the backend is a public web service: free web services cannot receive private network traffic, and
+# private services (pserv) are not available on the free plan. The backend therefore has a public onrender.com
+# URL and every /api route (except GET /api/health and a minimal GET /api/ready) needs PROXY_SHARED_SECRET.
+# The ONNX CPU detector keeps the backend inside the free 512 MB (see docs/TEST_RESULTS.md).
+# Limits (https://render.com/docs/free): spins down after 15 min idle (about 1 min to wake), 750 free
+# instance hours per workspace per month, one free Postgres per workspace, 1 GB, expires 30 days after creation.
+# Paid fallback (pserv + torch image): render.paid.yaml. Fields are checked by scripts/check_render_blueprint.py.
+# NOT deployed by the author: no Render credential was available. See docs/DEPLOYMENT.md.
+databases:
+  - name: ghost-db
+    plan: free
+    region: oregon
+    postgresMajorVersion: "16"
+    databaseName: ghost
+    user: ghost
+    ipAllowList: []   # no external connections; only services in the same region reach it privately
+
+envVarGroups:
+  - name: ghost-shared
+    envVars:
+      # Generated once by Render. The frontend sends it as x-ghost-proxy-token; the backend refuses /api
+      # routes without it and trusts the forwarded client address only from requests that carry it.
+      - key: PROXY_SHARED_SECRET
+        generateValue: true
+
+services:
+  - type: web
+    name: ghost-backend
+    runtime: docker
+    region: oregon
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    plan: free
+    # Public liveness probe. It reveals only {"status":"ok"}. Free web services have no preDeployCommand,
+    # so the image CMD runs `alembic upgrade head` (idempotent) before uvicorn.
+    healthCheckPath: /api/health
+    envVars:
+      - fromGroup: ghost-shared
+      - key: PORT
+        value: "8000"
+      - key: AUTO_CREATE_TABLES
+        value: "false"
+      # The app builds and URL-encodes the database URL from POSTGRES_*.
+      - key: POSTGRES_HOST
+        fromDatabase: { name: ghost-db, property: host }
+      - key: POSTGRES_PORT
+        fromDatabase: { name: ghost-db, property: port }
+      - key: POSTGRES_USER
+        fromDatabase: { name: ghost-db, property: user }
+      - key: POSTGRES_PASSWORD
+        fromDatabase: { name: ghost-db, property: password }
+      - key: POSTGRES_DB
+        fromDatabase: { name: ghost-db, property: database }
+      - key: MAX_UPLOAD_MB
+        value: "8"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: GLOBAL_RATE_LIMIT_PER_MINUTE
+        value: "120"
+      # Optional live narrative. Leave empty to keep the template narrative. Server side only.
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+
+  - type: web
+    name: ghost-frontend
+    runtime: docker
+    region: oregon
+    dockerContext: ./frontend
+    dockerfilePath: ./frontend/Dockerfile
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - fromGroup: ghost-shared
+      - key: PORT
+        value: "3000"
+      # Full https:// URL of ghost-backend, for example the onrender.com URL shown on its page in the
+      # dashboard. Render offers no Blueprint property for a public URL, so it is entered by hand (step 4 in
+      # docs/DEPLOYMENT.md). Do not invent it.
+      - key: BACKEND_URL
+        sync: false
+      - key: MAX_UPLOAD_MB
+        value: "8"
+      # How long the proxy waits for a spun-down backend to wake before answering 504.
+      - key: UPSTREAM_TIMEOUT_MS
+        value: "120000"
+      # One Render edge proxy in front of the frontend. Not documented by Render: verify with scripts/verify_live.sh.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
