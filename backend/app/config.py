@@ -50,6 +50,8 @@ class Settings:
     sam_model_path: str = ""
     yolo_model_path: str = ""
     detector: str = "auto"  # auto | sam | yolo | heuristic
+    # With detector yolo or sam, an unavailable detector stops startup instead of using the heuristic stand-in.
+    detector_strict: bool = False
     cors_origins: tuple[str, ...] = ("http://localhost:3000",)
     auto_create_tables: bool = True
     rate_limit_per_minute: int = 20
@@ -76,6 +78,7 @@ class Settings:
             sam_model_path=os.environ.get("SAM_MODEL_PATH", ""),
             yolo_model_path=os.environ.get("YOLO_MODEL_PATH", ""),
             detector=os.environ.get("DETECTOR", "auto").strip().lower() or "auto",
+            detector_strict=os.environ.get("DETECTOR_STRICT", "false").strip().lower() in ("1", "true", "yes"),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             auto_create_tables=os.environ.get("AUTO_CREATE_TABLES", "true").lower() == "true",
             rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", 20),

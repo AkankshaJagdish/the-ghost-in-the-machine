@@ -27,7 +27,7 @@ With a Render API key the same steps can be scripted, but that path was not trie
 - Rate limiting is in memory per process. Render scales by instance, so limits are per instance.
 - `TRUSTED_PROXY_HOPS=1` assumes Render's edge appends one `X-Forwarded-For` hop. This was not observed on Render. If every visitor shares one rate-limit bucket, or a caller can pick its bucket, adjust it.
 - `TRUSTED_PROXIES=10.0.0.0/8` trusts the whole private network. Narrow it if you run other services in the same Render account.
-- YOLO is optional and off by default. The backend image does not include `requirements-vision.txt` (torch is large). To enable it, add that install to `backend/Dockerfile`, put `yolo11n.pt` on a Render disk, and set `YOLO_MODEL_PATH` and `DETECTOR=yolo`. Expect a larger image and slower CPU inference.
+- The backend image ships the CPU YOLO11n detector (weights baked in and sha256-verified at build time, `DETECTOR=yolo`, `DETECTOR_STRICT=true`). A missing or broken detector stops startup, so a bad deploy fails visibly instead of serving invented labels. Measured peak RSS is about 502 MB (see docs/TEST_RESULTS.md), so a 512 MB instance does not have headroom: use `1c-2g` for the backend. The image is 1.74 GB and the detector is AGPL-3.0 (see THIRD_PARTY_NOTICES.md). `GET /api/ready` returns `detector`, `detector_loaded` and `strict`, so check that it says `yolo`.
 - Free web services sleep when idle; the first request after a sleep is slow.
 
 ## docker-compose
@@ -37,7 +37,7 @@ docker compose up --build
 ```
 Services: `db` (postgres:16-alpine, healthcheck), `backend` (uvicorn on 8000), `frontend` (next start on 3000, `BACKEND_URL=http://backend:8000`).
 
-Compose forwards `DETECTOR` and `YOLO_MODEL_PATH` to the backend, but the backend image does not include torch or weights. To use YOLO in compose, add `requirements-vision.txt` to `backend/Dockerfile`, mount the weights and set `YOLO_MODEL_PATH` to the in-container path. Otherwise the detector falls back to the heuristic with a warning. This path has not been run. The compose subnet `172.28.0.0/24` is fixed; if it collides, change it, the frontend `ipv4_address` and `TRUSTED_PROXIES` together.
+Compose uses the backend image defaults: detector `yolo`, weights at `/app/models/yolo11n.pt`, strict startup. The first build downloads CPU torch and the weights, and the image is about 1.7 GB. `scripts/compose_smoke.sh` asserts that `/api/ready` reports `yolo` and that real photos from `backend/tests/fixtures` give yolo detections (dining room) and a flagged default room (kitchen). For a small image without the detector build with `--build-arg INSTALL_VISION=0 --build-arg DEFAULT_DETECTOR=heuristic`. The compose subnet `172.28.0.0/24` is fixed; if it collides, change it, the frontend `ipv4_address` and `TRUSTED_PROXIES` together.
 
 In compose, the backend image runs `alembic upgrade head` before starting and `AUTO_CREATE_TABLES=false`, so Alembic is the only schema path. Outside compose the default is still `AUTO_CREATE_TABLES=true` (SQLite dev). The migration has been run on SQLite and on PostgreSQL 16.
 
@@ -58,7 +58,7 @@ In compose, the backend image runs `alembic upgrade head` before starting and `A
 - The frontend image runs `npm ci` and `npm run build` inside the image; both images built under Podman.
 - Compose requires `POSTGRES_PASSWORD` and `PROXY_SHARED_SECRET` (no defaults) and does not publish port 5432. Containers run as non-root users.
 - Health: `GET /api/health` (process up) and `GET /api/ready` (database reachable and migrated, 503 otherwise) on the backend, reachable on `127.0.0.1:8000`. Neither `ready` nor `openapi.json` is exposed through the frontend proxy.
-- YOLO: `pip install -r backend/requirements-vision.txt` in the image, mount a weights file (for example `yolo11n.pt`) and set `YOLO_MODEL_PATH`. Weights are not downloaded at runtime and are not in git.
+- YOLO: built into the backend image (`backend/Dockerfile`, `INSTALL_VISION=1`). Weights are downloaded once at build time from the Ultralytics assets release and checked with `sha256sum -c`; nothing is downloaded at runtime (`YOLO_OFFLINE=true`). Outside Docker: `pip install -r backend/requirements-vision.txt && pip install --no-deps ultralytics==8.4.226`, then set `YOLO_MODEL_PATH`.
 - SAM: needs torch and mobile_sam installed in the backend image and a checkpoint mounted at `SAM_MODEL_PATH`. Not included.
 
 ## Verify a deployment

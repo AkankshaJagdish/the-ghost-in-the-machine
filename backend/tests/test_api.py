@@ -22,7 +22,8 @@ def test_health(client):
 
 def test_ready(client):
     r = client.get("/api/ready")
-    assert r.status_code == 200 and r.json() == {"status": "ready"}
+    assert r.status_code == 200
+    assert r.json() == {"status": "ready", "detector": "heuristic", "detector_loaded": False, "strict": False}
 
 
 def test_ready_reports_unmigrated_database():

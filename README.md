@@ -43,7 +43,9 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 | `LLM_API_KEY` | Narrative LLM key (server only) | empty, template narrative |
 | `LLM_MODEL`, `LLM_BASE_URL` | LLM model and OpenAI-compatible base URL | `gpt-4o-mini`, OpenAI |
 | `DETECTOR` | `auto`, `sam`, `yolo` or `heuristic` | `auto` |
-| `YOLO_MODEL_PATH` | Local YOLO weights file (COCO); needs `backend/requirements-vision.txt` | empty, heuristic detector |
+| `DETECTOR_STRICT` | With `DETECTOR=yolo` or `sam`, an unavailable detector stops startup instead of using the heuristic | `false` (the backend image sets `true`) |
+| `YOLO_MODEL_PATH` | Local YOLO weights file (COCO); needs `backend/requirements-vision.txt` | empty (the backend image sets `/app/models/yolo11n.pt`) |
+| `NEXT_PUBLIC_SOURCE_URL` | Frontend footer "Source code" link (AGPL-3.0 section 13) | this repository on GitHub |
 | `SAM_MODEL_PATH` | MobileSAM checkpoint; needs torch | empty, heuristic detector |
 | `MAX_UPLOAD_MB` | Upload limit | 8 |
 | `RATE_LIMIT_PER_MINUTE` | Per-client limit on `POST /api/haunt*`, in memory per process; 0 disables | 20 |
@@ -77,6 +79,6 @@ Authored in Kiro file formats under `.kiro/`:
 
 No Kiro IDE, CLI or Web session took place while building this repo, so there are no Kiro usage recordings. The audit table in [KIROWEEN_SUBMISSION.md](KIROWEEN_SUBMISSION.md) separates artifacts that exist from integrations that executed, and lists the steps to verify each one in Kiro IDE. Demo plan: [docs/DEMO_OUTLINE.md](docs/DEMO_OUTLINE.md).
 
-## License
+## Licensing
 
-MIT. See [LICENSE](LICENSE).
+This repository's own files are MIT ([LICENSE](LICENSE)). The production backend image also bundles Ultralytics YOLO (code) and the `yolo11n.pt` weights, both AGPL-3.0, and imports Ultralytics at runtime. The combined backend work is therefore conveyed under AGPL-3.0 terms. AGPL-3.0 section 13 gives users who interact with the deployed service over a network the right to the Corresponding Source. The complete source of this project is public at [github.com/AkankshaJagdish/the-ghost-in-the-machine](https://github.com/AkankshaJagdish/the-ghost-in-the-machine) and the web footer links to it. The Ultralytics code is used unmodified. Commercial use without AGPL compliance needs an Ultralytics Enterprise License. Details and caveats: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This is documentation, not legal advice.

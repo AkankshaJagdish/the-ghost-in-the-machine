@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteFooter } from "@/components/SiteFooter";
 import { useEffect, useRef, useState } from "react";
 import { hauntDefault, hauntPhoto } from "@/lib/api";
 import type { HauntResponse } from "@/lib/types";
@@ -55,7 +56,7 @@ export function HauntApp() {
           </>
         )}
       </main>
-      <footer className="footer">Built for Kiroween 2026. No real ghosts were harmed.</footer>
+      <SiteFooter />
     </>
   );
 }

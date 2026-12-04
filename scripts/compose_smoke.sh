@@ -9,6 +9,7 @@
 # Optional: CHROME_PATH=/path/to/chrome (else Playwright's own browser), SKIP_E2E=1.
 # Removes containers and the ghost_pgdata volume at the end (KEEP=1 keeps the stack running).
 set -u
+FAIL=0
 COMPOSE="${COMPOSE:-docker compose} -p ghost"
 FRONT=http://127.0.0.1:3000
 BACK=http://127.0.0.1:8000
@@ -26,7 +27,8 @@ $COMPOSE ps
 
 step "health and readiness (backend on loopback)"
 curl -s -w ' %{http_code}\n' $BACK/api/health
-curl -s -w ' %{http_code}\n' $BACK/api/ready
+READY=$(curl -s $BACK/api/ready); echo "$READY"
+echo "$READY" | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["detector"]=="yolo" and d["detector_loaded"] is True,d;print("ready reports detector yolo: ok")' || { echo "FAIL: backend is not running the yolo detector"; FAIL=1; }
 
 step "networking"
 svc frontend wget -qO- http://backend:8000/api/health; echo " <- frontend container to backend:8000"
@@ -42,6 +44,15 @@ SID=$(curl -s -X POST $FRONT/api/haunt/default | python3 -c 'import sys,json;pri
 echo "created scene $SID"
 curl -s -o /dev/null -w "GET /api/scenes/$SID: %{http_code}\n" $FRONT/api/scenes/$SID
 curl -s -o /dev/null -w 'GET /api/scenes/missing: %{http_code}\n' $FRONT/api/scenes/missing
+
+step "real detector through the frontend proxy (fixtures: backend/tests/fixtures, CC0)"
+photo() { curl -s -F "file=@backend/tests/fixtures/$1;type=image/jpeg" $FRONT/api/haunt | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["fallbacks"]["vision"], sorted({o["label"] for o in d["objects"]}))'; }
+D=$(photo dining_room.jpg); K=$(photo kitchen.jpg)
+echo "dining_room.jpg: $D"
+echo "kitchen.jpg:     $K"
+case "$D" in "False ["*) echo "dining_room: real yolo detections ok" ;; *) echo "FAIL: dining_room should not be a fallback"; FAIL=1 ;; esac
+case "$K" in "True ["*) echo "kitchen: default room flagged as fallback ok" ;; *) echo "FAIL: kitchen should be flagged as fallback"; FAIL=1 ;; esac
+[ "$D" != "$K" ] || { echo "FAIL: two photos gave identical objects"; FAIL=1; }
 
 step "Postgres: alembic version, scenes, stories"
 svc db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select version_num from alembic_version; select count(*) from scenes; select count(*) from stories;"'
@@ -64,3 +75,4 @@ if [ "${KEEP:-0}" != "1" ]; then
   step "teardown"
   $COMPOSE down -v >/dev/null 2>&1 && echo "removed containers and volume"
 fi
+[ "$FAIL" = 0 ] || { echo "SMOKE FAILED"; exit 1; }

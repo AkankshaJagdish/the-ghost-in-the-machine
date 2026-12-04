@@ -185,3 +185,26 @@ Run after the fixes with `PY=.venv/bin/python make lint test build scan`: ruff c
 - Unknown `DETECTOR` values log a warning before falling back. New test.
 - Compose forwards `DETECTOR` and `YOLO_MODEL_PATH`. Using YOLO in compose still needs torch and weights added to the image by the user. Not run.
 - Not addressed: Render hop count (needs a first deploy to check, stated in DEPLOYMENT.md); two-client compose test (Docker/Podman not rerun); YOLO evidence images stay outside the repo; the AGPL note for the optional Ultralytics dependency stays in CREDENTIALS.md.
+
+## Production backend image with YOLO11n (FEAT-002)
+
+Built and run with Podman 5.2.3 in the restricted sandbox (vfs storage, cgroups disabled, see docs/DEPLOYMENT.md).
+
+- `podman build -t ghost-backend:prod backend` succeeded. CPU wheels `torch 2.15.0+cpu` and `torchvision 0.29.2+cpu` came from `download.pytorch.org/whl/cpu` (no CUDA wheels). `ultralytics 8.4.226` was installed with `--no-deps` so `opencv-python` (needs libGL) is not pulled in, `opencv-python-headless 5.1.0.95` is used. The weights download was verified in the build: `/app/models/yolo11n.pt: OK` (sha256 `0ebbc80d...644ee1`).
+- Image size: 1.74 GB (`podman images`). The image runs as uid 999 `ghost`.
+- Startup log line: `detector loaded: yolo weights=yolo11n.pt bytes=5613764 sha256=0ebbc80d4a76`. Ready about 10 s after `podman run` (migrations, model load, warm-up).
+- `GET /api/ready`: `{"status":"ready","detector":"yolo","detector_loaded":true,"strict":true}`.
+- `POST /api/haunt` with the real photos (SQLite `DATABASE_URL`, run inside the container because of `--network none`):
+
+| Photo | `fallbacks.vision` | Labels |
+|---|---|---|
+| dining_room.jpg | false | 4 chair, 2 table |
+| living_room.jpg | false | chair, sofa, tv |
+| kitchen.jpg | true (default room, detector `default`) | lamp, mirror, painting, sofa, window (default room objects) |
+
+- `--network none`: identical results, so nothing is downloaded at runtime.
+- Strict startup with `YOLO_MODEL_PATH=/nonexistent.pt`: the container exits with code 1 and a `DetectorUnavailableError: YOLO weights file not found` traceback.
+- Memory, measured as `VmHWM` of the uvicorn process (PID 1 in the container): 453 MB after startup and warm-up, 502 MB after three inferences (960 px photos). With `--memory 512m` the container stayed up and was not OOM-killed, but this sandbox runs with cgroups disabled, so the limit was recorded and not enforced. That result does not prove the image survives a real 512 MB limit. Peak RSS of 502 MB leaves about 10 MB of headroom before counting page cache and the kernel, so plan for `1c-2g` on Render, not `0.5c-512mb`.
+- Inference is serialized with a lock, so concurrent requests queue instead of multiplying memory.
+- Host tests: `pytest backend/tests` passes (87 passed, 1 skipped by default); with `YOLO_MODEL_PATH` and `VISION_TEST_IMAGES=dining_room.jpg,living_room.jpg` set the live YOLO test passes. `ruff check backend scripts` clean. Frontend: `tsc`, `eslint`, vitest (35 tests, with new footer tests) pass.
+- `scripts/compose_smoke.sh` now asserts detector yolo and the fixture photo results. It was edited for this feature but the full compose stack was not re-run after the edit.

@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.agents.narrative import NarrativeProvider, build_provider
-from app.agents.vision import Detector, build_detector
+from app.agents.vision import Detector, build_detector, describe_detector, warm_up
 from app.config import Settings
 from app.crew.orchestrator import CrewResult, run_crew
 from app.db import Base, SceneRecord, StoryRecord, Upload, make_engine, make_session_factory
@@ -52,7 +52,15 @@ def create_app(
     cfg = settings or Settings.from_env()
     engine = make_engine(cfg.database_url)
     factory = make_session_factory(engine)
-    det = detector or build_detector(cfg.sam_model_path, cfg.detector, cfg.yolo_model_path)
+    if detector is None:
+        # In strict mode this raises, the process exits and the deploy fails visibly.
+        det = build_detector(cfg.sam_model_path, cfg.detector, cfg.yolo_model_path, strict=cfg.detector_strict)
+        if det.name != "heuristic":
+            warm_up(det, strict=cfg.detector_strict)
+        # The uvicorn logger has a handler at INFO, so this line shows in deploy logs.
+        logging.getLogger("uvicorn.error").info(describe_detector(det))
+    else:
+        det = detector
     prov = provider or build_provider(cfg)
 
     @asynccontextmanager
@@ -133,7 +141,14 @@ def create_app(
         except SQLAlchemyError as exc:
             log.warning("readiness check failed: %s", type(exc).__name__)
             return JSONResponse(status_code=503, content={"status": "unavailable"})
-        return JSONResponse(content={"status": "ready"})
+        return JSONResponse(
+            content={
+                "status": "ready",
+                "detector": det.name,
+                "detector_loaded": det.name != "heuristic",
+                "strict": cfg.detector_strict,
+            }
+        )
 
     @app.post("/api/haunt", response_model=HauntResponse)
     def haunt(file: UploadFile = File(...), db: Session = Depends(get_db)) -> HauntResponse:
