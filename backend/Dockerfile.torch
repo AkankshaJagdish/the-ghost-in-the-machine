@@ -1,3 +1,4 @@
+# Heavy fallback: CPU torch + Ultralytics YOLO11n (about 502 MB peak RSS; needs a paid plan on Render).
 FROM python:3.11-slim
 WORKDIR /app
 
