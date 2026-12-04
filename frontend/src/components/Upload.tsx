@@ -30,9 +30,13 @@ export function Upload({ busy, error, onSubmit, onUseDefault }: Props) {
   const shownError = localError ?? error;
 
   return (
-    <section id="upload" className="panel" aria-labelledby="upload-title">
+    <section id="upload" className="panel dossier" aria-labelledby="upload-title">
+      <p className="dossier-tag" aria-hidden="true">
+        <span>Case file No. 031</span>
+        <span className="dossier-stamp">Unexplained</span>
+      </p>
       <h2 id="upload-title">Show us your room</h2>
-      <p>JPEG, PNG, or WebP. Large phone photos are resized in your browser first. Your photo is checked, then discarded after analysis.</p>
+      <p className="dossier-note">JPEG, PNG, or WebP. Large phone photos are resized in your browser first. Your photo is checked, then discarded after analysis.</p>
       <label htmlFor={inputId} className="drop">
         {file ? `Selected: ${file.name}` : "Choose a photo, or drop one here"}
       </label>
