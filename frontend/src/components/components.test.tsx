@@ -4,7 +4,6 @@ import { result } from "@/test/fixtures";
 import { FallbackScene } from "@/components/FallbackScene";
 import { Hero } from "@/components/Hero";
 import { SceneView } from "@/components/SceneView";
-import { SoundToggle } from "@/components/SoundToggle";
 import { Upload } from "@/components/Upload";
 import { BeforeAfter } from "@/components/BeforeAfter";
 import { DEFAULT_SOURCE_URL, SiteFooter } from "@/components/SiteFooter";
@@ -20,21 +19,12 @@ describe("Hero", () => {
   });
 });
 
-describe("SoundToggle", () => {
-  it("is muted by default and toggles", async () => {
-    render(<SoundToggle />);
-    const btn = screen.getByRole("button");
-    expect(btn).toHaveAttribute("aria-pressed", "false");
-    expect(btn).toHaveTextContent(/Sound off/);
-    await userEvent.click(btn);
-    expect(btn).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(btn);
-    expect(btn).toHaveAttribute("aria-pressed", "false");
-  });
-  it("does not create audio until the user clicks", () => {
+describe("no global sound control", () => {
+  it("the hero has no sound toggle and creates no audio", () => {
     const ctor = vi.fn();
     vi.stubGlobal("AudioContext", ctor);
-    render(<SoundToggle />);
+    render(<Hero onStart={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /sound|unmute/i })).not.toBeInTheDocument();
     expect(ctor).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
