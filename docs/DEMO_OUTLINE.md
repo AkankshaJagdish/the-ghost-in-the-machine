@@ -7,7 +7,7 @@ Record against a running stack (local compose; the Render deployment at <LIVE_UR
 | Time | Show | Say |
 |---|---|---|
 | 0:00 to 0:15 | Landing page | "Upload a room, get it haunted. Everything you see is generated from the photo." |
-| 0:15 to 0:50 | Upload a living room photo (the production backend image uses YOLO). Scene loads | "YOLO runs on CPU and finds the sofa, chair and TV. It knows five kinds of furniture. Effects are placed on those objects, not at random." Show the `objects` labels and confidences in the `/api/haunt` response in browser dev tools, or cut to `scripts/run_detector.py --detector yolo` on the same photo (it prints `detector: yolo`) |
+| 0:15 to 0:50 | Upload a living room photo (the production backend image uses YOLO11n via ONNX Runtime). Scene loads | "YOLO runs on CPU and finds the sofa, chair and TV. It knows five kinds of furniture. Effects are placed on those objects, not at random." Show the `objects` labels and confidences in the `/api/haunt` response in browser dev tools, or cut to `scripts/run_detector.py --detector yolo` on the same photo (it prints `detector: yolo`) |
 | 0:50 to 1:20 | Drag to orbit, click the TV, read its story beat. Press the sound button | "Each object has a beat in the story. Keyboard and mouse both work." |
 | 1:20 to 1:40 | Upload a different room (dining room) | "Different photo, different objects, different story." Show that labels changed. If a photo has none of the five supported objects (the kitchen fixture), show the flagged default room instead and say so |
 | 1:40 to 1:55 | Toggle reduced motion or show the mobile view | "Reduced motion stops the animation; the text scene works without WebGL." |
