@@ -151,15 +151,61 @@ def test_rate_limit_returns_429_with_retry_after():
         assert c.get("/api/health").status_code == 200  # reads are not limited
 
 
-def test_rate_limit_keyed_by_forwarded_ip_only_when_trusted():
-    def codes(trust):
-        app = create_app(Settings(database_url="sqlite://", rate_limit_per_minute=1, trust_forwarded_for=trust))
-        with TestClient(app) as c:
+def test_rate_limit_keyed_by_forwarded_ip_only_from_trusted_proxy():
+    def codes(trusted):
+        app = create_app(Settings(database_url="sqlite://", rate_limit_per_minute=1, trusted_proxies=trusted))
+        with TestClient(app) as c:  # TestClient peer is "testclient", not an IP
             ips = ("1.1.1.1", "2.2.2.2")
             return [c.post("/api/haunt/default", headers={"x-forwarded-for": ip}).status_code for ip in ips]
 
-    assert codes(True) == [200, 200]
-    assert codes(False) == [200, 429]
+    assert codes(()) == [200, 429]
+    assert codes(("1.2.3.4/32",)) == [200, 429]  # peer not trusted: header ignored
+
+
+def test_client_key_trust_boundary():
+    from app.limits import client_key, parse_trusted_proxies
+
+    trusted = parse_trusted_proxies(["172.28.0.10/32", "10.0.0.0/8"])
+    assert client_key("8.8.8.8", "1.1.1.1", trusted) == "8.8.8.8"  # spoof from untrusted peer ignored
+    assert client_key("172.28.0.10", "1.1.1.1", trusted) == "1.1.1.1"  # trusted proxy honored
+    assert client_key("172.28.0.10", "6.6.6.6, 1.1.1.1", trusted) == "1.1.1.1"  # right-most untrusted hop
+    assert client_key("172.28.0.10", "6.6.6.6, 1.1.1.1, 10.1.1.1", trusted) == "1.1.1.1"  # trusted hops skipped
+    assert client_key("172.28.0.10", "garbage", trusted) == "172.28.0.10"
+    assert client_key("172.28.0.10", None, trusted) == "172.28.0.10"
+
+
+def test_two_clients_get_separate_buckets_behind_trusted_proxy():
+    from app.limits import RateLimiter, RateLimitMiddleware, parse_trusted_proxies
+
+    limiter = RateLimiter(1)
+    mw = RateLimitMiddleware(None, limiter, parse_trusted_proxies(["172.28.0.10"]))
+
+    def key(xff):
+        return mw._key({"client": ("172.28.0.10", 1), "headers": [(b"x-forwarded-for", xff.encode())]})
+
+    assert limiter.allow(key("1.1.1.1"))
+    assert limiter.allow(key("2.2.2.2"))
+    assert not limiter.allow(key("9.9.9.9, 1.1.1.1"))  # caller-prepended hops do not change the bucket
+
+
+def test_database_url_encodes_special_password(monkeypatch):
+    from sqlalchemy.engine import make_url
+
+    from app.config import Settings
+
+    password = "p@ss:w/rd#1%2"
+    for k in ("DATABASE_URL",):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("POSTGRES_HOST", "db")
+    monkeypatch.setenv("POSTGRES_USER", "ghost")
+    monkeypatch.setenv("POSTGRES_PASSWORD", password)
+    monkeypatch.setenv("POSTGRES_DB", "ghost")
+    url = Settings.from_env().database_url
+    parsed = make_url(url)
+    assert parsed.password == password and parsed.host == "db" and parsed.database == "ghost"
+    assert password not in url
+    monkeypatch.setenv("DATABASE_URL", "")  # empty (as compose sets it) falls through to POSTGRES_*
+    assert make_url(Settings.from_env().database_url).host == "db"
 
 
 def test_rate_limiter_window_expires():

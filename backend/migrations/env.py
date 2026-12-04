@@ -1,15 +1,14 @@
-import os
-
 from alembic import context
 from sqlalchemy import pool
 
+from app.config import database_url_from_env
 from app.db import Base, make_engine
 
 target_metadata = Base.metadata
 
 
 def _url() -> str:
-    return context.config.get_main_option("sqlalchemy.url") or os.environ.get("DATABASE_URL", "sqlite:///./ghost.db")
+    return context.config.get_main_option("sqlalchemy.url") or database_url_from_env()
 
 
 def run_migrations_online() -> None:

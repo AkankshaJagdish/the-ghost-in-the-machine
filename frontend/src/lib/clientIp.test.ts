@@ -1,0 +1,17 @@
+import { describe, expect, it } from "vitest";
+import { clientIp } from "./clientIp";
+
+describe("clientIp", () => {
+  it("returns null without a header", () => {
+    expect(clientIp(null, {})).toBeNull();
+  });
+  it("takes the right-most entry by default, ignoring caller-supplied hops to its left", () => {
+    expect(clientIp("6.6.6.6, 9.9.9.9", {})).toBe("9.9.9.9");
+  });
+  it("skips one entry per trusted proxy hop", () => {
+    expect(clientIp("6.6.6.6, 9.9.9.9, 10.0.0.2", { TRUSTED_PROXY_HOPS: "2" })).toBe("9.9.9.9");
+  });
+  it("rejects values that are not addresses", () => {
+    expect(clientIp("<script>", {})).toBeNull();
+  });
+});

@@ -16,7 +16,7 @@ from app.agents.vision import Detector, build_detector
 from app.config import Settings
 from app.crew.orchestrator import CrewResult, run_crew
 from app.db import Base, SceneRecord, StoryRecord, Upload, make_engine, make_session_factory
-from app.limits import OVERHEAD_BYTES, BodyLimitMiddleware, RateLimiter, RateLimitMiddleware
+from app.limits import OVERHEAD_BYTES, BodyLimitMiddleware, RateLimiter, RateLimitMiddleware, parse_trusted_proxies
 from app.schemas import HauntResponse
 from app.validation import UploadError, validate_image
 
@@ -61,7 +61,7 @@ def create_app(
     )
     # Last added runs first: oversized bodies, then excess requests, are rejected before any parsing.
     limiter = RateLimiter(cfg.rate_limit_per_minute)
-    app.add_middleware(RateLimitMiddleware, limiter=limiter, trust_forwarded=cfg.trust_forwarded_for)
+    app.add_middleware(RateLimitMiddleware, limiter=limiter, trusted_proxies=parse_trusted_proxies(cfg.trusted_proxies))
     app.add_middleware(BodyLimitMiddleware, max_body=cfg.max_upload_bytes + OVERHEAD_BYTES)
 
     def get_db() -> Iterator[Session]:

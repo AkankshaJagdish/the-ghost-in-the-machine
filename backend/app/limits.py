@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from collections import defaultdict, deque
 from threading import Lock
@@ -99,11 +100,47 @@ class RateLimiter:
             return True
 
 
+Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def parse_trusted_proxies(entries: tuple[str, ...] | list[str]) -> tuple[Network, ...]:
+    """Parses CIDRs or bare IPs. Raises ValueError on a bad entry so a typo fails at startup, not open."""
+    return tuple(ipaddress.ip_network(e.strip(), strict=False) for e in entries if e.strip())
+
+
+def _parse_ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(text.strip())
+    except ValueError:
+        return None
+
+
+def client_key(peer: str | None, forwarded_for: str | None, trusted: tuple[Network, ...]) -> str:
+    """Client identity for rate limiting.
+
+    X-Forwarded-For is read only when the direct peer is a trusted proxy. The header is then walked from the
+    right, skipping trusted proxies, and the first other hop is the client. Anything to its left is caller
+    supplied and ignored.
+    """
+    peer_ip = _parse_ip(peer or "")
+    if peer_ip is None:
+        return peer or "unknown"
+    if not forwarded_for or not any(peer_ip in n for n in trusted):
+        return str(peer_ip)
+    for hop in reversed(forwarded_for.split(",")):
+        ip = _parse_ip(hop)
+        if ip is None:
+            return str(peer_ip)  # malformed header: do not guess
+        if not any(ip in n for n in trusted):
+            return str(ip)
+    return str(peer_ip)
+
+
 class RateLimitMiddleware:
-    def __init__(self, app: ASGIApp, limiter: RateLimiter, trust_forwarded: bool) -> None:
+    def __init__(self, app: ASGIApp, limiter: RateLimiter, trusted_proxies: tuple[Network, ...] = ()) -> None:
         self.app = app
         self.limiter = limiter
-        self.trust_forwarded = trust_forwarded
+        self.trusted = trusted_proxies
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in LIMITED_PATHS:
@@ -118,9 +155,7 @@ class RateLimitMiddleware:
         await self.app(scope, receive, send)
 
     def _key(self, scope: Scope) -> str:
-        if self.trust_forwarded:
-            fwd = dict(scope["headers"]).get(b"x-forwarded-for")
-            if fwd:
-                return fwd.decode("latin-1").split(",")[0].strip()
         client = scope.get("client")
-        return client[0] if client else "unknown"
+        headers = dict(scope["headers"])
+        fwd = headers.get(b"x-forwarded-for")
+        return client_key(client[0] if client else None, fwd.decode("latin-1") if fwd else None, self.trusted)

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { clientIp } from "@/lib/clientIp";
 import { BodyTooLargeError, maxBodyBytes, readCapped } from "@/lib/bodyLimit";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +18,8 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const type = req.headers.get("content-type");
   if (type) headers.set("content-type", type);
   const hasBody = req.method === "POST";
-  // The backend sits behind this proxy, so pass the caller's address for per-client rate limiting.
-  const client = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  // Never forward the caller's own X-Forwarded-For. Set it to the one address we trust, for per-client rate limiting.
+  const client = clientIp(req.headers.get("x-forwarded-for"));
   if (client) headers.set("x-forwarded-for", client);
   try {
     const body = hasBody ? await readCapped(req, maxBodyBytes()) : undefined;

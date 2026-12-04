@@ -31,7 +31,7 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 - `backend/app/haunting/`: Haunting Engine, placement rules and asset library.
 - `backend/app/crew/orchestrator.py`: runs the stages, with fallback and one QA repair.
 - `frontend/src/`: upload UI, scene viewer, fallback scene, API proxy. The LLM key never reaches the browser.
-- Request limits: the proxy and an ASGI middleware reject bodies over `MAX_UPLOAD_MB` (plus 64 KB multipart framing) with 413 before parsing. Over-limit `POST /api/haunt*` calls get 429 with `Retry-After`. Behind the proxy without `TRUST_FORWARDED_FOR`, all callers share one limit bucket.
+- Request limits: the proxy and an ASGI middleware reject bodies over `MAX_UPLOAD_MB` (plus 64 KB multipart framing) with 413 before parsing. Over-limit `POST /api/haunt*` calls get 429 with `Retry-After`. The backend keys the limit on `X-Forwarded-For` only when the direct peer is in `TRUSTED_PROXIES`; see docs/DEPLOYMENT.md.
 - Scene links: `GET /api/scenes/{id}` is intentionally unauthenticated. IDs are 128-bit random, so a scene is shared by link, like an unlisted URL. Scenes hold only generated content, never the uploaded photo.
 - Endpoints: `POST /api/haunt`, `POST /api/haunt/default`, `GET /api/scenes/{id}`, `GET /api/health`.
 
@@ -45,7 +45,8 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 | `SAM_MODEL_PATH` | MobileSAM checkpoint; needs torch | empty, heuristic detector |
 | `MAX_UPLOAD_MB` | Upload limit | 8 |
 | `RATE_LIMIT_PER_MINUTE` | Per-client limit on `POST /api/haunt*`, in memory per process; 0 disables | 20 |
-| `TRUST_FORWARDED_FOR` | Key the limit on `X-Forwarded-For` (only behind a proxy you control) | `false` |
+| `TRUSTED_PROXIES` | CIDRs whose `X-Forwarded-For` is believed | empty |
+| `POSTGRES_HOST` | With `POSTGRES_USER/PASSWORD/DB/PORT`, builds a URL-encoded `DATABASE_URL` | unset |
 | `CORS_ORIGINS` | Comma-separated origins | `http://localhost:3000` |
 | `AUTO_CREATE_TABLES` | Create tables at startup | `true` |
 | `BACKEND_URL` | Frontend proxy target, server only | `http://localhost:8000` |
