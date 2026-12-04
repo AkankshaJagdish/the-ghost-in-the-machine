@@ -1,0 +1,69 @@
+# Render Blueprint: CPU-only deployment, HTTPS terminated by Render on the frontend's onrender.com URL.
+# NOT deployed: no Render credential was present when this was written. See docs/DEPLOYMENT.md.
+#
+# Layout: public frontend (web) -> private backend (pserv, not reachable from the internet) -> managed Postgres
+# (private network only). Private services need a paid instance type, so the backend uses "starter".
+# The free Postgres plan expires after a trial period; pick a paid plan to keep data.
+databases:
+  - name: ghost-db
+    plan: free
+    databaseName: ghost
+    user: ghost
+    ipAllowList: []   # no external connections; only services in this Render account's private network
+
+services:
+  - type: pserv
+    name: ghost-backend
+    runtime: docker
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    plan: starter
+    envVars:
+      - key: PORT
+        value: "8000"
+      # Schema comes from Alembic only (the image runs `alembic upgrade head` before uvicorn).
+      - key: AUTO_CREATE_TABLES
+        value: "false"
+      # The app builds and URL-encodes the database URL from POSTGRES_*.
+      - key: POSTGRES_HOST
+        fromDatabase: { name: ghost-db, property: host }
+      - key: POSTGRES_PORT
+        fromDatabase: { name: ghost-db, property: port }
+      - key: POSTGRES_USER
+        fromDatabase: { name: ghost-db, property: user }
+      - key: POSTGRES_PASSWORD
+        fromDatabase: { name: ghost-db, property: password }
+      - key: POSTGRES_DB
+        fromDatabase: { name: ghost-db, property: database }
+      # Believe X-Forwarded-For only from the private network, where the frontend is the only caller.
+      - key: TRUSTED_PROXIES
+        value: 10.0.0.0/8
+      - key: MAX_UPLOAD_MB
+        value: "8"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "20"
+      # Optional live narrative. Leave empty to keep the template narrative.
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: LLM_BASE_URL
+        sync: false
+
+  - type: web
+    name: ghost-frontend
+    runtime: docker
+    dockerContext: ./frontend
+    dockerfilePath: ./frontend/Dockerfile
+    plan: free
+    envVars:
+      - key: PORT
+        value: "3000"
+      # http://<backend internal hostname>:8000, copied from the ghost-backend page in the Render dashboard.
+      - key: BACKEND_URL
+        sync: false
+      - key: MAX_UPLOAD_MB
+        value: "8"
+      # Render's edge proxy sits in front of the frontend and sets X-Forwarded-For.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"

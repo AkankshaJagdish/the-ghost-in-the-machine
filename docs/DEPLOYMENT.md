@@ -1,6 +1,34 @@
 # Deployment
 
-Status: the compose stack was built and run with Podman 5.2.3 and `podman-compose` (see [TEST_RESULTS.md](TEST_RESULTS.md)). It has not been run with Docker itself.
+Status: NOT deployed to any public host. No hosting credential was present in the build environment (names checked, values never read: `RENDER_API_KEY`, `FLY_API_TOKEN`, `FLY_ACCESS_TOKEN`, `RAILWAY_TOKEN`, `VERCEL_TOKEN`, `HEROKU_API_KEY`, `NETLIFY_AUTH_TOKEN`; none set). There is no public URL. The compose stack was built and run with Podman 5.2.3 and `podman-compose` (see [TEST_RESULTS.md](TEST_RESULTS.md)). It has not been run with Docker itself.
+
+## Chosen target: Render Blueprint (`render.yaml`)
+
+Why Render: it builds the two existing Dockerfiles unchanged, gives HTTPS on an `onrender.com` URL with no certificate setup, offers managed PostgreSQL, and has private services so the backend is never public. Everything runs on CPU. Fly.io (`fly.toml` per app plus Fly Postgres) was considered; it needs two app configs, a separate Postgres app and the `flyctl` CLI, so it has more moving parts for the same result.
+
+| Resource | Render type | Public | Notes |
+|---|---|---|---|
+| `ghost-frontend` | web service, Docker, `./frontend` | yes, HTTPS | Next.js proxy; only public entry point |
+| `ghost-backend` | private service, Docker, `./backend` | no | runs `alembic upgrade head` then uvicorn on 8000; needs a paid instance type (private services are not on the free plan) |
+| `ghost-db` | managed PostgreSQL | no (`ipAllowList: []`) | credentials passed to the backend as `POSTGRES_*` |
+
+The Blueprint has not been validated by Render. It was checked only as valid YAML. Field names follow the Render Blueprint reference.
+
+### Shortest sequence (needs a Render account; you supply every value)
+1. Push this branch and merge it to the branch Render should deploy.
+2. Render dashboard: New, Blueprint, pick this GitHub repository. Render reads `render.yaml`.
+3. When prompted for `sync: false` values: leave `LLM_*` empty (or see [CREDENTIALS.md](CREDENTIALS.md)), and enter any placeholder for `BACKEND_URL`.
+4. After `ghost-backend` is live, copy its internal address from its Render page and set `BACKEND_URL=http://<that internal host>:8000` on `ghost-frontend`. Save, which redeploys the frontend.
+5. Open the `ghost-frontend` URL Render shows. Check `https://<frontend URL>/api/health` returns `{"status":"ok"}`, press "Use default room", then upload a room photo.
+
+With a Render API key the same steps can be scripted, but that path was not tried here.
+
+### Deployment caveats
+- Rate limiting is in memory per process. Render scales by instance, so limits are per instance.
+- `TRUSTED_PROXY_HOPS=1` assumes Render's edge appends one `X-Forwarded-For` hop. This was not observed on Render. If every visitor shares one rate-limit bucket, or a caller can pick its bucket, adjust it.
+- `TRUSTED_PROXIES=10.0.0.0/8` trusts the whole private network. Narrow it if you run other services in the same Render account.
+- YOLO is optional and off by default. The backend image does not include `requirements-vision.txt` (torch is large). To enable it, add that install to `backend/Dockerfile`, put `yolo11n.pt` on a Render disk, and set `YOLO_MODEL_PATH` and `DETECTOR=yolo`. Expect a larger image and slower CPU inference.
+- Free web services sleep when idle; the first request after a sleep is slow.
 
 ## docker-compose
 ```bash

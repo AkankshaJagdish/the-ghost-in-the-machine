@@ -2,7 +2,7 @@
 
 Upload a photo of a room. With a YOLO weights file configured (`YOLO_MODEL_PATH`, optional deps in `backend/requirements-vision.txt`) the app detects couches, chairs, TVs, beds and tables in the photo; without them it uses placeholder objects that do not depend on the image content. It places haunting effects on those objects, writes a short ghost story, and renders an interactive 3D haunted scene in the browser. Built for Kiroween 2026.
 
-Status: backend and frontend pass automated tests and build. Real browser rendering, Postgres and Docker have not been tested. The YOLO detector was run on real room photos on CPU; the MobileSAM-based detector class was not run. See [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+Status: not publicly deployed and not ready to publish as a live demo. Verified: backend and frontend tests, lint, type check and build; PostgreSQL 16 with Alembic; the compose stack under Podman (not Docker itself); Playwright browser tests on Chrome with software WebGL; YOLO detection on real room photos on CPU. Not verified: live LLM narrative (no key), the MobileSAM detector class, a public HTTPS deployment (no hosting credential), and any Kiro IDE, CLI, Web or Crew execution. See [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) and [KIROWEEN_SUBMISSION.md](KIROWEEN_SUBMISSION.md).
 
 ## Quickstart
 
@@ -33,7 +33,7 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 - `frontend/src/`: upload UI, scene viewer, fallback scene, API proxy. The LLM key never reaches the browser.
 - Request limits: the proxy and an ASGI middleware reject bodies over `MAX_UPLOAD_MB` (plus 64 KB multipart framing) with 413 before parsing. Over-limit `POST /api/haunt*` calls get 429 with `Retry-After`. The backend keys the limit on `X-Forwarded-For` only when the direct peer is in `TRUSTED_PROXIES`; see docs/DEPLOYMENT.md.
 - Scene links: `GET /api/scenes/{id}` is intentionally unauthenticated. IDs are 128-bit random, so a scene is shared by link, like an unlisted URL. Scenes hold only generated content, never the uploaded photo.
-- Endpoints: `POST /api/haunt`, `POST /api/haunt/default`, `GET /api/scenes/{id}`, `GET /api/health`.
+- Endpoints: `POST /api/haunt`, `POST /api/haunt/default`, `GET /api/scenes/{id}`, `GET /api/health`, `GET /api/ready` (backend only, not proxied).
 
 ## Environment variables
 
@@ -56,7 +56,10 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 
 ## Deployment
 
-`docker compose up --build` is provided but was never run here. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
+- Local: `cp .env.example .env`, set `POSTGRES_PASSWORD`, then `docker compose up --build`. Verified with podman-compose; `scripts/compose_smoke.sh` checks a running stack.
+- Hosted (prepared, not deployed): `render.yaml` is a Render Blueprint with a public HTTPS frontend, a private backend and managed Postgres, CPU only. No hosting credential was available, so there is no public URL yet.
+
+Steps and caveats: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Values you must supply: [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
 
 ## How Kiro Was Used
 
@@ -72,8 +75,8 @@ Authored in Kiro file formats under `.kiro/`:
 - Crew workflow: `.kiro/crew/workflow.yaml` and [docs/CREW_WORKFLOW.md](docs/CREW_WORKFLOW.md). The runtime is a Python orchestrator that implements the documented workflow. It is not executed by Kiro Crew.
 - Property-based testing: Hypothesis tests for the Haunting Engine and for vision bounding boxes.
 
-See [KIROWEEN_SUBMISSION.md](KIROWEEN_SUBMISSION.md).
+No Kiro IDE, CLI or Web session took place while building this repo, so there are no Kiro usage recordings. The audit table in [KIROWEEN_SUBMISSION.md](KIROWEEN_SUBMISSION.md) separates artifacts that exist from integrations that executed, and lists the steps to verify each one in Kiro IDE. Demo plan: [docs/DEMO_OUTLINE.md](docs/DEMO_OUTLINE.md).
 
 ## License
 
-See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

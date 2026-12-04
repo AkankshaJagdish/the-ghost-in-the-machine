@@ -77,6 +77,50 @@ Run it: `cd frontend && npm ci && npx playwright install chromium && E2E_BASE_UR
 - `make lint test build scan`: ruff clean, 66 backend + script tests passed (1 skipped), 24 vitest passed, build OK, secret scan OK (with no `.env` in the tree).
 - `npm audit` reports postcss issues pulled in by `next@15`; the fix requires `next@16`, a breaking upgrade that was not made.
 
+## Final run (FEAT-004, after all release changes)
+
+Run on the final tree, with no `.env` present. Python 3.11 venv, Node 22, Next.js 15.5.
+
+| Check | Command | Result |
+|---|---|---|
+| Lint (Python) | `ruff check backend scripts` | All checks passed |
+| Lint (frontend) | `npm run lint` (eslint) | Pass |
+| Type check | `cd frontend && npx tsc --noEmit` | Pass, no output |
+| Python tests incl. Hypothesis | `pytest scripts` and `pytest backend/tests` | 6 passed; 66 passed, 1 skipped (opt-in live YOLO test) |
+| Frontend tests | `npm test` (vitest) | 8 files, 24 tests passed |
+| Production build | `npm run build` | Compiled; `/` static, `/api/[...path]` dynamic |
+| Secret scan | `python scripts/scan_secrets.py` | `OK: no hardcoded secrets found` (covers the new `render.yaml`) |
+| Render Blueprint | `yaml.safe_load(render.yaml)` | Valid YAML. Not validated by Render, not deployed |
+| MCP server | stdio `initialize` and `tools/list` to `scripts/asset_mcp_server.py` | Responds with `list_assets` and other tools |
+| Hook files | parse each `.kiro/hooks/*.kiro.hook` as JSON | All three valid JSON. Not triggered by Kiro |
+
+Lint, tests, build and scan ran in one `make lint test build scan PY=.venv/bin/python` invocation, exit code 0. The last three rows were run separately.
+
+### Frontend and backend smoke test (local, SQLite, heuristic detector)
+uvicorn on 8000 and `next start` on 3000 with `BACKEND_URL` pointing at the backend.
+
+| Request | Status |
+|---|---|
+| backend `GET /api/health`, `GET /api/ready` | 200, 200 |
+| frontend `GET /` | 200 |
+| proxy `GET /api/health` | 200 |
+| proxy `GET /api/ready`, `GET /api/openapi.json` | 404, 404 (not allowlisted, as intended) |
+| proxy `POST /api/haunt/default` | 200, 5 objects |
+| proxy `GET /api/scenes/{id}` for that scene, and for an unknown id | 200, 404 |
+| proxy `POST /api/haunt` with a text file labelled PNG | 415 `Unsupported file type. Use JPEG, PNG, or WebP` |
+| proxy `POST /api/haunt` with a generated 320x240 JPEG | 200 |
+
+The JPEG run used the heuristic detector (no YOLO weights configured), so its objects do not reflect the image.
+
+### Playwright e2e: NOT RERUN (environment)
+`CHROME_PATH=/usr/local/bin/chrome npm run e2e` failed 10 of 10 at browser launch, before any page loaded: `chrome_crashpad_handler: --database is required`, then the browser exited with SIGTRAP. The same crash happens with `chrome --headless --no-sandbox --dump-dom data:...` and no repo code, and with `HOME`/`XDG_*` pointed at a writable directory, so the sandbox's process restrictions changed since FEAT-003; it is not a test failure. No frontend code changed in FEAT-004. The last passing browser run is the FEAT-003 one above (10/10).
+
+### Deployment: NOT DONE
+No hosting credential was present (names checked only). `render.yaml` and [DEPLOYMENT.md](DEPLOYMENT.md) describe the deployment; nothing was deployed and no public URL exists.
+
+### Kiro integrations: NOT EXECUTED
+No Kiro IDE, CLI, Web or Crew was available. Artifacts exist and are tracked (`git ls-files .kiro`: 20 files; none ignored). See the audit in [KIROWEEN_SUBMISSION.md](../KIROWEEN_SUBMISSION.md).
+
 ## Tested / Untested / Stubbed
 
 | Item | Status | Notes |
@@ -99,6 +143,7 @@ Run it: `cd frontend && npm ci && npx playwright install chromium && E2E_BASE_UR
 | PostgreSQL and Alembic on Postgres | Tested | Postgres 16 via Podman, upgrade, read/write, downgrade round trip |
 | Dockerfiles, docker-compose | Tested under Podman | Built and run with podman-compose. Not run with Docker itself |
 | Kiro hooks, Power, MCP, Crew in the Kiro IDE | Untested | See KIROWEEN_SUBMISSION.md |
+| Public HTTPS deployment (`render.yaml`) | Untested | No hosting credential; not deployed |
 
 ## Real object detection (FEAT-002, live, CPU, no GPU)
 
