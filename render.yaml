@@ -33,7 +33,7 @@ services:
     region: oregon
     dockerContext: ./backend
     dockerfilePath: ./backend/Dockerfile
-    plan: 1c-2g
+    plan: free
     envVars:
       - fromGroup: ghost-shared
       - key: PORT
