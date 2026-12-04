@@ -11,7 +11,7 @@ export function SiteFooter() {
           Source code
         </a>
         {" · "}
-        Object detection uses Ultralytics YOLO11 (AGPL-3.0). The detector runs on the server. See THIRD_PARTY_NOTICES.md.
+        Object detection uses an Ultralytics YOLO11 model (AGPL-3.0) run through ONNX Runtime on the server. See THIRD_PARTY_NOTICES.md.
       </p>
     </footer>
   );
