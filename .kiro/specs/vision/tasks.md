@@ -6,4 +6,4 @@
 - [ ] SamDetector adapter behind optional dependency (implemented, untested: no torch, weights, or GPU here)
 - [x] Default room fallback
 - [ ] Position derivation from bbox
-- [ ] Unit and property tests
+- [x] Unit and property tests (bbox validity property test added)
