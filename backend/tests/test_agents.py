@@ -271,3 +271,9 @@ def test_yolo_live_two_images_differ():
         assert r.detector == "yolo" and not r.fallback
         results.append(sorted((o.label, o.bbox.x, o.bbox.y) for o in r.objects))
     assert results[0] != results[1]
+
+
+def test_build_detector_unknown_kind_warns_and_falls_back(caplog):
+    with caplog.at_level("WARNING"):
+        assert build_detector("", kind="yol0").name == "heuristic"
+    assert "unknown DETECTOR" in caplog.text

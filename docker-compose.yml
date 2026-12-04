@@ -27,6 +27,9 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       SAM_MODEL_PATH: ${SAM_MODEL_PATH:-}
+      DETECTOR: ${DETECTOR:-auto}
+      # Path inside the container. Weights are not in the image: mount them (see docs/DEPLOYMENT.md).
+      YOLO_MODEL_PATH: ${YOLO_MODEL_PATH:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
@@ -58,6 +61,7 @@ networks:
   default:
     ipam:
       config:
+        # If this collides with another network, change it, the frontend ipv4_address and TRUSTED_PROXIES together.
         - subnet: 172.28.0.0/24
 volumes:
   pgdata:

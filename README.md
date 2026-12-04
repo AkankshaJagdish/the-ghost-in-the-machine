@@ -31,7 +31,7 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 - `backend/app/haunting/`: Haunting Engine, placement rules and asset library.
 - `backend/app/crew/orchestrator.py`: runs the stages, with fallback and one QA repair.
 - `frontend/src/`: upload UI, scene viewer, fallback scene, API proxy. The LLM key never reaches the browser.
-- Request limits: the proxy and an ASGI middleware reject bodies over `MAX_UPLOAD_MB` (plus 64 KB multipart framing) with 413 before parsing. Over-limit `POST /api/haunt*` calls get 429 with `Retry-After`. The backend keys the limit on `X-Forwarded-For` only when the direct peer is in `TRUSTED_PROXIES`; see docs/DEPLOYMENT.md.
+- Request limits: the proxy and an ASGI middleware reject bodies over `MAX_UPLOAD_MB` (plus 64 KB multipart framing) with 413 before parsing. Over-limit `POST /api/haunt*` calls get 429 with `Retry-After`. The backend keys the limit on `X-Forwarded-For` only when the direct peer is in `TRUSTED_PROXIES`; see docs/DEPLOYMENT.md. Caveat: with the default `TRUSTED_PROXY_HOPS=0` and port 3000 exposed directly, a caller can choose its own bucket by sending `X-Forwarded-For`, so the limit only holds per client behind a reverse proxy you control (set `TRUSTED_PROXY_HOPS=1`).
 - Scene links: `GET /api/scenes/{id}` is intentionally unauthenticated. IDs are 128-bit random, so a scene is shared by link, like an unlisted URL. Scenes hold only generated content, never the uploaded photo.
 - Endpoints: `POST /api/haunt`, `POST /api/haunt/default`, `GET /api/scenes/{id}`, `GET /api/health`, `GET /api/ready` (backend only, not proxied).
 

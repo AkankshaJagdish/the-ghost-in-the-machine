@@ -227,3 +227,12 @@ def test_rate_limiter_window_expires():
     assert rl.allow("a", 0) and rl.allow("a", 1) and not rl.allow("a", 2)
     assert rl.allow("a", 11)
     assert RateLimiter(0).allow("a")
+
+
+def test_rate_limiter_caps_fresh_keys():
+    from app import limits
+
+    rl = limits.RateLimiter(5)
+    for i in range(limits.MAX_KEYS + 50):
+        assert rl.allow(f"k{i}", now=1.0)
+    assert len(rl._hits) <= limits.MAX_KEYS

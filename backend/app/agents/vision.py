@@ -185,6 +185,9 @@ def _label_from_geometry(x: float, y: float, w: float, h: float) -> str:
 def build_detector(sam_model_path: str = "", kind: str = "auto", yolo_model_path: str = "") -> Detector:
     """kind: auto (SAM if a path is set, else YOLO if a path is set, else heuristic), sam, yolo, heuristic.
     Unavailable detectors fall back to the heuristic stand-in with a warning."""
+    if kind not in ("auto", "sam", "yolo", "heuristic"):
+        log.warning("unknown DETECTOR %r (expected auto, sam, yolo or heuristic), using heuristic stand-in", kind)
+        return HeuristicDetector()
     try:
         if kind == "yolo" or (kind == "auto" and yolo_model_path and not sam_model_path):
             return YoloDetector(yolo_model_path)

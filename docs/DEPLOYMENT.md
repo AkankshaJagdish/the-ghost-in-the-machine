@@ -37,12 +37,15 @@ docker compose up --build
 ```
 Services: `db` (postgres:16-alpine, healthcheck), `backend` (uvicorn on 8000), `frontend` (next start on 3000, `BACKEND_URL=http://backend:8000`).
 
+Compose forwards `DETECTOR` and `YOLO_MODEL_PATH` to the backend, but the backend image does not include torch or weights. To use YOLO in compose, add `requirements-vision.txt` to `backend/Dockerfile`, mount the weights and set `YOLO_MODEL_PATH` to the in-container path. Otherwise the detector falls back to the heuristic with a warning. This path has not been run. The compose subnet `172.28.0.0/24` is fixed; if it collides, change it, the frontend `ipv4_address` and `TRUSTED_PROXIES` together.
+
 In compose, the backend image runs `alembic upgrade head` before starting and `AUTO_CREATE_TABLES=false`, so Alembic is the only schema path. Outside compose the default is still `AUTO_CREATE_TABLES=true` (SQLite dev). The migration has been run on SQLite and on PostgreSQL 16.
 
 ## Client identity and rate limiting
 - The frontend proxy discards any caller `X-Forwarded-For` and sends one address, taken from the right of the header (`TRUSTED_PROXY_HOPS` entries in from the right, minimum 1).
 - The backend believes `X-Forwarded-For` only when the direct peer is in `TRUSTED_PROXIES`, then uses the right-most hop that is not itself a trusted proxy. Compose pins the frontend to 172.28.0.10 and trusts only that address, so each visitor gets a separate bucket.
-- Next.js cannot see the socket address when the caller sends its own `X-Forwarded-For`. If clients reach the frontend directly, a caller can still pick its own bucket by sending that header. Put a reverse proxy you control in front that overwrites the header, and set `TRUSTED_PROXY_HOPS=1`.
+- Observed on Next.js 15.5 (`next start`, a header-echo server as backend): with no caller header, Next sets `X-Forwarded-For` to the socket address (`::ffff:127.0.0.1`). With a caller header, Next leaves it unchanged and appends nothing. So the route handler cannot see the socket address when the caller sends its own `X-Forwarded-For`. If clients reach the frontend directly, a caller can still pick its own bucket by sending that header. Put a reverse proxy you control in front that overwrites the header, and set `TRUSTED_PROXY_HOPS=1`.
+- The limiter holds at most 10,000 client keys. Above that it drops expired keys, then the oldest ones, so chosen keys cannot force a full scan on every request.
 - The backend port is published on 127.0.0.1 only. Do not publish it on a public interface.
 
 ## Compose requirements

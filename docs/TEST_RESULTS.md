@@ -6,8 +6,8 @@ Run in the development sandbox (Python 3.11, Node 22). Commands: `make lint test
 |---|---|
 | `ruff check backend scripts` | All checks passed |
 | `npm run lint` and `tsc` (frontend) | Pass |
-| `pytest backend/tests scripts` | 66 passed (60 backend, 6 scripts; includes request limit tests, Haunting Engine and vision bbox Hypothesis tests, scanner tests) |
-| `npm test` (vitest) | 7 files, 20 tests passed |
+| `pytest scripts`, `pytest backend/tests` | 6 passed; 68 passed, 1 skipped (includes request limit tests, Haunting Engine and vision bbox Hypothesis tests, scanner tests) |
+| `npm test` (vitest) | 8 files, 25 tests passed |
 | `npm run build` (Next.js 15.5) | Compiled; 4 static pages; `/api/[...path]` dynamic |
 | `python scripts/scan_secrets.py` | No hardcoded secrets found |
 | Smoke (earlier feature): backend + `next start`, curl via proxy | `/api/health`, `/api/haunt/default` OK; bad upload returned 415 detail; disallowed path 404 |
@@ -36,7 +36,7 @@ Everything below was run in the sandbox. Container runtime: Podman 5.2.3 (the `d
 - `alembic downgrade base` then `upgrade head` round trip: ends at `0001 (head)`.
 
 ### Production images and compose stack: VERIFIED (Podman)
-`scripts/compose_smoke.sh` (wrapped for the sandbox), fresh volume, password from a generated `.env` (never printed, file removed afterwards):
+`scripts/compose_smoke.sh` (run through a sandbox wrapper that substituted Podman for Docker and looped the healthcheck by hand; the committed file itself was not run unmodified), fresh volume, password from a generated `.env` (never printed, file removed afterwards):
 
 | Check | Result |
 |---|---|
@@ -48,7 +48,7 @@ Everything below was run in the sandbox. Container runtime: Podman 5.2.3 (the `d
 | Proxy routes (`:3000/api/...`) | `health` 200; `haunt/default` 200; `scenes/{id}` 200; unknown scene 404; text file posted as PNG 415 with detail; `ready` and `openapi.json` 404 (not allowlisted) |
 | Postgres rows after requests | version `0001`, 1 scene, 1 story |
 | Persistence | `compose down` (volume kept), `up`, same scene id returns 200 |
-| Per-client rate limit through the proxy | 20 x 200 then 429, 429 (frontend sends one client address, trusted by the backend) |
+| Rate limit through the proxy | 20 x 200 then 429, 429 from one client. This does NOT show separate buckets per client (a single shared bucket gives the same result). Two clients through compose were not tested. Separate buckets are covered only by the unit test of `client_key` and by the header observation in the review fixes section |
 
 Not verified: real `docker compose` (Docker daemon unavailable); Docker's own healthcheck scheduling; `docker build` BuildKit behavior; the frontend 3000 port is published on all interfaces by design.
 
@@ -74,7 +74,7 @@ Run it: `cd frontend && npm ci && npx playwright install chromium && E2E_BASE_UR
 
 ### Other
 - New `GET /api/ready` (database check, 503 if unreachable or unmigrated) with two tests. It is not exposed through the frontend proxy.
-- `make lint test build scan`: ruff clean, 66 backend + script tests passed (1 skipped), 24 vitest passed, build OK, secret scan OK (with no `.env` in the tree).
+- `make lint test build scan`: ruff clean, 68 backend tests passed (1 skipped), 6 script tests passed, 25 vitest passed, build OK, secret scan OK (with no `.env` in the tree).
 - `npm audit` reports postcss issues pulled in by `next@15`; the fix requires `next@16`, a breaking upgrade that was not made.
 
 ## Final run (FEAT-004, after all release changes)
@@ -86,8 +86,8 @@ Run on the final tree, with no `.env` present. Python 3.11 venv, Node 22, Next.j
 | Lint (Python) | `ruff check backend scripts` | All checks passed |
 | Lint (frontend) | `npm run lint` (eslint) | Pass |
 | Type check | `cd frontend && npx tsc --noEmit` | Pass, no output |
-| Python tests incl. Hypothesis | `pytest scripts` and `pytest backend/tests` | 6 passed; 66 passed, 1 skipped (opt-in live YOLO test) |
-| Frontend tests | `npm test` (vitest) | 8 files, 24 tests passed |
+| Python tests incl. Hypothesis | `pytest scripts` and `pytest backend/tests` | 6 passed; 68 passed, 1 skipped (opt-in live YOLO test) |
+| Frontend tests | `npm test` (vitest) | 8 files, 25 tests passed |
 | Production build | `npm run build` | Compiled; `/` static, `/api/[...path]` dynamic |
 | Secret scan | `python scripts/scan_secrets.py` | `OK: no hardcoded secrets found` (covers the new `render.yaml`) |
 | Render Blueprint | `yaml.safe_load(render.yaml)` | Valid YAML. Not validated by Render, not deployed |
@@ -128,7 +128,7 @@ No Kiro IDE, CLI, Web or Crew was available. Artifacts exist and are tracked (`g
 | Haunting Engine placement | Tested | Property-based and unit tests |
 | Vision bbox validity (heuristic) | Tested | Hypothesis test |
 | Upload validation | Tested | Unit and API tests |
-| Request body cap (backend middleware, proxy helper), rate limit | Tested | API tests (413 by content-length and by streamed bytes, 429, forwarded-IP keying), vitest for `readCapped`. The proxy route handler itself was not exercised end to end after this change |
+| Request body cap (backend middleware, proxy helper), rate limit | Tested | API tests (413 by content-length and by streamed bytes, 429, forwarded-IP keying), vitest for `readCapped`. The proxy route handler was exercised through compose and Playwright, and against a header-echo backend (see review fixes), but has no automated test |
 | Orchestrator, QA, fallbacks | Tested | Backend tests |
 | API endpoints | Tested | FastAPI TestClient on SQLite, plus curl smoke |
 | Frontend components, proxy | Tested | vitest, build, curl smoke |
@@ -168,8 +168,19 @@ Limits: COCO has no window, door, mirror, lamp, painting or bookshelf class, so 
 
 SAM attempt (bounded): MobileSAM via `ultralytics.SAM("mobile_sam.pt")` ran on CPU, 91, 29 and 73 masks on the three images, about 65 s per image. It is class-agnostic and the repo's labels come from box geometry, so it was not chosen as the default real detector; `SamDetector` is kept and selectable with `DETECTOR=sam`.
 
-Default suite after the change: `make lint test` with `PY=.venv/bin/python`: 64 backend passed, 1 skipped (live YOLO test), 24 vitest passed. With `YOLO_MODEL_PATH` and `VISION_TEST_IMAGES=dining_room.jpg,living_room.jpg` set, the live test passes (25 passed in `test_agents.py`).
+Default suite after the change: `make lint test` with `PY=.venv/bin/python`: 64 backend passed at that point (68 on the final tree), 1 skipped (live YOLO test). With `YOLO_MODEL_PATH` and `VISION_TEST_IMAGES=dining_room.jpg,living_room.jpg` set, the live test passes (25 passed in `test_agents.py`).
 
 ## Live LLM (FEAT-002)
 
 BLOCKED. No credential variable was present (names checked, values never printed). No live generation was run. Mocked-transport tests only. Setup steps: [CREDENTIALS.md](CREDENTIALS.md#enabling-the-live-llm-narrative).
+
+## Review fixes (release readiness review 2026-01-02)
+
+Run after the fixes with `PY=.venv/bin/python make lint test build scan`: ruff clean, 6 script tests, 68 backend tests passed (1 skipped), 25 vitest passed, build OK, secret scan OK. No browser or Docker rerun was done in this pass.
+
+- Header behaviour, observed on Next.js 15.5 `next start` with a small echo server as `BACKEND_URL` (local, not compose): no caller header gives `X-Forwarded-For: ::ffff:127.0.0.1`; `1.2.3.4` stays `1.2.3.4`; `1.2.3.4, 5.6.7.8` stays unchanged (nothing appended). This matches the assumption in `clientIp.ts` and confirms a direct caller can pick its bucket at `TRUSTED_PROXY_HOPS=0`. Documented in README, `.env.example` and DEPLOYMENT.md. Not fixed in code: the route handler cannot tell a caller header from one Next added.
+- `clientIp` returns null (backend falls back to the proxy peer) when the header has fewer entries than hops. New vitest case.
+- `RateLimiter` is capped at 10,000 keys (expired, then oldest evicted). New test.
+- Unknown `DETECTOR` values log a warning before falling back. New test.
+- Compose forwards `DETECTOR` and `YOLO_MODEL_PATH`. Using YOLO in compose still needs torch and weights added to the image by the user. Not run.
+- Not addressed: Render hop count (needs a first deploy to check, stated in DEPLOYMENT.md); two-client compose test (Docker/Podman not rerun); YOLO evidence images stay outside the repo; the AGPL note for the optional Ultralytics dependency stays in CREDENTIALS.md.

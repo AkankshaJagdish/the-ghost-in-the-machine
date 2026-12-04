@@ -12,6 +12,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 # Multipart framing adds a little to the file itself.
 OVERHEAD_BYTES = 64 * 1024
+MAX_KEYS = 10_000
 LIMITED_PATHS = ("/api/haunt", "/api/haunt/default")
 
 
@@ -94,8 +95,13 @@ class RateLimiter:
             if len(hits) >= self.limit:
                 return False
             hits.append(t)
-            if len(self._hits) > 10_000:
+            if len(self._hits) > MAX_KEYS:
                 for k in [k for k, v in self._hits.items() if not v or v[-1] <= t - self.window]:
+                    del self._hits[k]
+                # Still over the cap with all-fresh keys: drop the oldest (dicts keep insertion order).
+                # This runs once per MAX_KEYS // 10 new keys, not per request, because it frees that many slots.
+                excess = len(self._hits) - (MAX_KEYS - MAX_KEYS // 10)
+                for k in list(self._hits)[: max(excess, 0)]:
                     del self._hits[k]
             return True
 
