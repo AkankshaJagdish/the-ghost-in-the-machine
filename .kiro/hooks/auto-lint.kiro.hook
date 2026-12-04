@@ -1,0 +1,7 @@
+{
+  "name": "Auto Lint",
+  "version": "1.0.0",
+  "description": "Run make lint when a source file is saved",
+  "when": { "type": "fileEdited", "patterns": ["backend/**/*.py", "scripts/**/*.py", "frontend/src/**/*.ts", "frontend/src/**/*.tsx"] },
+  "then": { "type": "askAgent", "prompt": "Run `make lint` and fix any reported problems in the edited file." }
+}

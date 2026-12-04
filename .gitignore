@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+node_modules/
+.next/
+coverage/
+*.egg-info/
+uploads/
+*.onnx
+*.pt
+*.pth

@@ -1,0 +1,18 @@
+{
+  "generic": "The house had been quiet for years, or so everyone believed. Each evening the air grew colder near the windows, and the lamps dimmed without a hand to touch them. Something lingered in the corners, patient and curious, as if waiting for someone to notice it. Floorboards creaked in a slow rhythm, like footsteps pacing a familiar path. A faint whisper drifted through the rooms, never quite words, never quite silence. By midnight the shadows seemed to lean closer, gentle but insistent. Whoever lived here was never truly alone, and the ghost, lonely for company, had finally decided to say hello.",
+  "opening": "Tonight the room feels different, as though it has been holding its breath.",
+  "beats": {
+    "sofa": "On the {position} sofa, the cushion slowly sinks, as if someone unseen has settled in to watch you.",
+    "chair": "The {position} chair turns a few degrees whenever you look away.",
+    "window": "Frost spreads across the {position} window, and a pale handprint presses from the outside.",
+    "door": "The {position} door rests ajar, though you remember closing it.",
+    "mirror": "In the {position} mirror, your reflection lingers a moment after you move.",
+    "lamp": "The {position} lamp flickers in a steady rhythm, like a signal from far away.",
+    "painting": "The eyes in the {position} painting follow you, patient and unblinking.",
+    "tv": "The {position} screen hums, showing nothing but a faint, familiar shape.",
+    "bed": "The {position} bed sheets smooth themselves, as though tucking in a guest.",
+    "table": "On the {position} table, a cold ring forms where no cup has rested.",
+    "bookshelf": "Along the {position} bookshelf, a single book slides out and waits to be read."
+  },
+  "closing": "And when the candles gutter low, you realize the ghost never left. It was only waiting for you to see it."
+}
