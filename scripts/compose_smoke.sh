@@ -37,7 +37,7 @@ echo "db published ports (expect none): '$($COMPOSE port db 5432 2>/dev/null)'"
 
 step "API routes through the frontend proxy"
 curl -s -w ' %{http_code}\n' $FRONT/api/health
-curl -s -o /dev/null -w 'GET /api/ready (not proxied): %{http_code}\n' $FRONT/api/ready
+curl -s -o /dev/null -w 'GET /api/ready (allowlisted): %{http_code}\n' $FRONT/api/ready
 curl -s -o /dev/null -w 'GET /api/openapi.json (not proxied): %{http_code}\n' $FRONT/api/openapi.json
 curl -s -w ' %{http_code}\n' -F "file=@README.md;type=image/png" $FRONT/api/haunt
 SID=$(curl -s -X POST $FRONT/api/haunt/default | python3 -c 'import sys,json;print(json.load(sys.stdin)["scene_id"])')

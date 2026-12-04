@@ -2,6 +2,50 @@
 
 Run in the development sandbox (Python 3.11, Node 22). Commands: `make lint test build PY=.venv/bin/python` and `python scripts/scan_secrets.py`.
 
+## Final regression (FEAT-004, production release)
+
+Run on the final tree, no `.env` committed (a throwaway `.env` with random values was generated for the compose run and deleted; no values printed). Python 3.11 venv, Node 22, Next.js 15.5, Podman 5.2.3 with the sandbox workarounds in DEPLOYMENT.md.
+
+### Passed
+| Check | Command | Result |
+|---|---|---|
+| Lint (Python) | `ruff check backend scripts` | All checks passed |
+| Lint (frontend) | `npm run lint` (eslint) | Pass |
+| Type check | `cd frontend && npx tsc --noEmit` | Pass |
+| Python tests incl. Hypothesis | `pytest scripts`; `pytest backend/tests` | 14 passed; 91 passed |
+| Frontend tests | `npm test` (vitest) | 11 files, 41 tests passed |
+| Production build | `npm run build` (next build) | Compiled |
+| Secret scan | `python scripts/scan_secrets.py` | OK, no hardcoded secrets |
+| Render Blueprint check | `scripts/check_render_blueprint.py` | `render.yaml: OK` (checked against the published schema, not applied on Render) |
+| Whole make target | `make lint test build scan PY=.venv/bin/python` | Exit 0 |
+| Backend image | `podman build -t ghost-backend:prod backend` | Built (layers cached from earlier runs) |
+| Frontend image and compose stack | `scripts/compose_smoke.sh` via sandbox wrapper with `COMPOSE=podman-compose`, `SKIP_E2E=1` | Exit 0. Both images built; `/api/ready` reports detector `yolo`, strict; dining room fixture gives yolo `chair, table`; kitchen fixture gives the flagged default room; 415 on a fake PNG; scene 200 and unknown scene 404; Postgres `0001`, 3 scenes, 3 stories; scene survives `down`/`up`; rate limit 20 x 200 then 429 |
+| Postgres migration and read/write | `alembic upgrade head`, `scripts/pg_readwrite_check.py`, downgrade/upgrade (Postgres 16 alpine, Podman) | `0001 (head)`, `PASS`, round trip OK |
+| MCP server | stdio `initialize` and `tools/list` | Responds with `haunting-assets` and `list_assets`, `get_template` |
+| Hook, Power and workflow files | parse `.kiro/hooks/*`, `.kiro/powers/haunting-assets/mcp.json`, `.kiro/crew/workflow.yaml` | Valid JSON and YAML |
+
+### Failed
+None.
+
+### Skipped
+| Item | Reason |
+|---|---|
+| One backend test | Opt-in live YOLO test (`test_yolo_live_two_images_differ`), needs `YOLO_MODEL_PATH` and `VISION_TEST_IMAGES`. Its live behaviour is covered by the compose smoke run |
+| Playwright inside `compose_smoke.sh` | `SKIP_E2E=1`, because Chrome cannot launch (see Blocked) |
+
+### Blocked
+| Item | Detail |
+|---|---|
+| Playwright e2e | Tried once with `/usr/local/bin/chrome`: `chrome --headless --no-sandbox --disable-gpu --use-gl=swiftshader --disable-crash-reporter --disable-breakpad` with `HOME` set to a writable directory hung with no output (60 s timeout), and `local_e2e.sh` (uvicorn, `next start`, `playwright test`) was killed at its 200 s timeout with no test output. Troubleshooting stopped there, as planned. The last passing browser run is FEAT-003 (10/10, Chrome 151, SwiftShader) |
+| Live LLM narrative | No LLM credential |
+| Render deployment | No hosting credential. No public URL; docs use `<LIVE_URL>` |
+| Kiro IDE, CLI, Web and Crew execution | Not available in the sandbox. See the Evidence table in [KIROWEEN_SUBMISSION.md](../KIROWEEN_SUBMISSION.md) |
+| Real Docker | Only Podman is available; `docker compose` was not run |
+
+Notes: `/api/ready` and `/api/health` are both allowlisted in the frontend proxy (the smoke script label was corrected from "not proxied" to "allowlisted"). The older tables below record earlier runs and keep their original wording where it is history.
+
+## Earlier run
+
 | Command | Result |
 |---|---|
 | `ruff check backend scripts` | All checks passed |
