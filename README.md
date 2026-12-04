@@ -54,6 +54,7 @@ FastAPI -> Crew orchestrator: Vision -> Haunting Engine -> Narrative -> Scene ->
 | `CORS_ORIGINS` | Comma-separated origins | `http://localhost:3000` |
 | `AUTO_CREATE_TABLES` | Create tables at startup | `true` |
 | `BACKEND_URL` | Frontend proxy target, server only | `http://localhost:8000` |
+| `BACKEND_HOSTPORT` | Alternative to `BACKEND_URL`: `host:port` without scheme (used by the Render Blueprint). `BACKEND_URL` wins if both are set | unset |
 | `POSTGRES_USER/PASSWORD/DB` | docker-compose database | `ghost` |
 
 ## Deployment

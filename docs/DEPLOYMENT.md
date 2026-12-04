@@ -1,34 +1,73 @@
 # Deployment
 
-Status: NOT deployed to any public host. No hosting credential was present in the build environment (names checked, values never read: `RENDER_API_KEY`, `FLY_API_TOKEN`, `FLY_ACCESS_TOKEN`, `RAILWAY_TOKEN`, `VERCEL_TOKEN`, `HEROKU_API_KEY`, `NETLIFY_AUTH_TOKEN`; none set). There is no public URL. The compose stack was built and run with Podman 5.2.3 and `podman-compose` (see [TEST_RESULTS.md](TEST_RESULTS.md)). It has not been run with Docker itself.
+Status: NOT deployed to any public host. No Render account or API credential was available in the build environment, so there is no public URL and nothing in this file has been observed on Render. The compose stack was built and run with Podman 5.2.3 and `podman-compose` (see [TEST_RESULTS.md](TEST_RESULTS.md)). It has not been run with Docker itself.
 
 ## Chosen target: Render Blueprint (`render.yaml`)
 
-Why Render: it builds the two existing Dockerfiles unchanged, gives HTTPS on an `onrender.com` URL with no certificate setup, offers managed PostgreSQL, and has private services so the backend is never public. Everything runs on CPU. Fly.io (`fly.toml` per app plus Fly Postgres) was considered; it needs two app configs, a separate Postgres app and the `flyctl` CLI, so it has more moving parts for the same result.
+Why Render: it builds the two existing Dockerfiles unchanged, gives HTTPS on an `onrender.com` URL, offers managed PostgreSQL, and has private services so the backend has no public URL. Everything runs on CPU.
 
-| Resource | Render type | Public | Notes |
-|---|---|---|---|
-| `ghost-frontend` | web service, Docker, `./frontend` | yes, HTTPS | Next.js proxy; only public entry point |
-| `ghost-backend` | private service, Docker, `./backend` | no | runs `alembic upgrade head` then uvicorn on 8000; needs a paid instance type (private services are not on the free plan) |
-| `ghost-db` | managed PostgreSQL | no (`ipAllowList: []`) | credentials passed to the backend as `POSTGRES_*` |
+```
+Browser --HTTPS--> ghost-frontend (web, public) --private network--> ghost-backend (pserv) --> ghost-db (Postgres)
+```
 
-The Blueprint has not been validated by Render. It was checked only as valid YAML. Field names follow the Render Blueprint reference.
+| Resource | Render type | Plan in `render.yaml` | Public | Notes |
+|---|---|---|---|---|
+| `ghost-frontend` | web service, Docker, `./frontend` | `free` | yes, HTTPS | Next.js proxy, the only public entry point. Free web services sleep when idle and can send private requests. |
+| `ghost-backend` | private service, Docker, `./backend` | `1c-2g` | no | Runs `alembic upgrade head` then uvicorn on `PORT` (8000). |
+| `ghost-db` | managed PostgreSQL 16 | `free` | no (`ipAllowList: []`) | Credentials reach the backend as `POSTGRES_*`. |
+| `ghost-shared` | environment group | n/a | n/a | Holds a generated `PROXY_SHARED_SECRET`, attached to both services. |
 
-### Shortest sequence (needs a Render account; you supply every value)
-1. Push this branch and merge it to the branch Render should deploy.
-2. Render dashboard: New, Blueprint, pick this GitHub repository. Render reads `render.yaml`.
-3. When prompted for `sync: false` values: leave `LLM_*` empty (or see [CREDENTIALS.md](CREDENTIALS.md)), and enter any placeholder for `BACKEND_URL`.
-4. After `ghost-backend` is live, copy its internal address from its Render page and set `BACKEND_URL=http://<that internal host>:8000` on `ghost-frontend`. Save, which redeploys the frontend.
-5. Open the `ghost-frontend` URL Render shows. Check `https://<frontend URL>/api/health` returns `{"status":"ok"}`, press "Use default room", then upload a room photo.
+All three resources set `region: oregon`, because services share a private network only within one region and one workspace.
 
-With a Render API key the same steps can be scripted, but that path was not tried here.
+### Plans and cost
+Render prices and plan limits change, and this file states no prices. Read the plan summary Render shows before you apply the Blueprint and check the billing page.
+- Backend `1c-2g` is a paid plan. `0.5c-512mb` was rejected: the YOLO backend peaked at about 502 MB RSS after three inferences (453 MB after startup), which leaves no headroom in 512 MB. The image is 1.74 GB.
+- Private services have no free plan in the spec's plan table.
+- The free Postgres plan expires after a trial period per Render's free-tier terms (see the [free plan docs](https://render.com/docs/free.md)). For a database you keep, change `plan` to `0.1c-256mb` or larger. The plan ids come from the spec's database table.
+- To keep the frontend awake, change its plan to `0.5c-512mb`.
 
-### Deployment caveats
-- Rate limiting is in memory per process. Render scales by instance, so limits are per instance.
-- `TRUSTED_PROXY_HOPS=1` assumes Render's edge appends one `X-Forwarded-For` hop. This was not observed on Render. If every visitor shares one rate-limit bucket, or a caller can pick its bucket, adjust it.
-- `TRUSTED_PROXIES=10.0.0.0/8` trusts the whole private network. Narrow it if you run other services in the same Render account.
-- The backend image ships the CPU YOLO11n detector (weights baked in and sha256-verified at build time, `DETECTOR=yolo`, `DETECTOR_STRICT=true`). A missing or broken detector stops startup, so a bad deploy fails visibly instead of serving invented labels. Measured peak RSS is about 502 MB (see docs/TEST_RESULTS.md), so a 512 MB instance does not have headroom: use `1c-2g` for the backend. The image is 1.74 GB and the detector is AGPL-3.0 (see THIRD_PARTY_NOTICES.md). `GET /api/ready` returns `detector`, `detector_loaded` and `strict`, so check that it says `yolo`.
-- Free web services sleep when idle; the first request after a sleep is slow.
+### Exact steps (you need a Render account; you supply every value)
+1. Merge or choose the branch Render should deploy.
+2. Render dashboard: sign in, and if asked, authorize the Render GitHub app for this repository.
+3. Click **New**, then **Blueprint**.
+4. Select this repository and the branch. Render reads `render.yaml` from the repository root.
+5. Review the plan summary and any billing prompt. It lists the paid backend service and the database.
+6. Fill the `sync: false` values on the backend: `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`. All three may be left empty, and the app then uses the template narrative. See [CREDENTIALS.md](CREDENTIALS.md).
+7. Click **Apply**. Render builds both images (the backend build downloads CPU torch and the YOLO weights, so it is slow) and creates the database.
+8. Open the `ghost-frontend` URL from the dashboard.
+
+`PROXY_SHARED_SECRET` is generated by Render, and `BACKEND_HOSTPORT` is filled from the backend's private `host:port` (`fromService`, `property: hostport`). The frontend adds `http://` itself. You do not copy any internal address by hand.
+
+### Migrations: CMD, not preDeployCommand
+The backend image `CMD` runs `alembic upgrade head && exec uvicorn ... --port ${PORT:-8000}`. The spec says `preDeployCommand` is available for paid private services and is recommended for migrations, so it is a valid alternative. It is not used, because the same image then behaves identically under compose, local Docker and Render, and a failed migration stops the container before it serves traffic. The cost is that each instance runs the migration at start. Switch to `preDeployCommand: alembic upgrade head` if you run several instances.
+
+### After deploy
+1. `https://<frontend>/healthz` returns `{"status":"ok"}` (frontend liveness, also the Render health check; it does not call the backend).
+2. `https://<frontend>/api/ready` returns `status: ready`, `detector: yolo`, `detector_loaded: true`, `strict: true`.
+3. Press "Use default room", then upload a room photo.
+4. Run the live script: `EXPECT_LLM=1 scripts/verify_live.sh https://<frontend>` (omit `EXPECT_LLM` if you left the LLM values empty). It checks `/healthz`, `/api/ready`, the narrative `provider` and `fallback` fields, and the rate limit with spoofed `X-Forwarded-For`. It has only been tested against a local stub.
+5. Manual: in the dashboard confirm `ghost-backend` is a private service with no public URL.
+
+### Hop count and proxy behaviour, verified live
+Render's docs do not document how its edge sets `X-Forwarded-For`, so `TRUSTED_PROXY_HOPS=1` is an assumption. The rate-limit probe in `verify_live.sh` is the test: 25 POSTs, each with a different spoofed `X-Forwarded-For`, must hit a 429 by request 22 (per-client limit 20 per minute). If none occurs, callers can choose their own bucket, so check `TRUSTED_PROXY_HOPS`. Retry after a minute before concluding, since earlier requests count. `GLOBAL_RATE_LIMIT_PER_MINUTE` (120 in the Blueprint) caps total load per backend instance whatever the headers say.
+
+### Backend access control
+The backend has no public URL. Other services in the same Render workspace and region could still reach it on the private network, so the backend takes the client address only from requests carrying `x-ghost-proxy-token`, which equals the generated `PROXY_SHARED_SECRET`. The Blueprint sets no `TRUSTED_PROXIES`, because the private-network address range of the frontend is not documented and was not guessed.
+
+### Rollback
+In the dashboard, open the service, then **Events** or **Deploys**, and roll back to the previous successful deploy. Migrations are not reversed by a code rollback: write a down-migration first if a deploy changed the schema. To remove everything, delete the Blueprint's services, the database and the `ghost-shared` group.
+
+### Validation done offline
+- `python scripts/check_render_blueprint.py` parses `render.yaml`, checks keys and plan ids against the Blueprint spec tables, and validates it against the JSON schema Render publishes (vendored at `scripts/data/render.yaml.schema.json` from `https://render.com/schema/render.yaml.json`). It is covered by `scripts/test_check_render_blueprint.py`.
+- The Render CLI (`render blueprints validate`) was not run: it needs the CLI and a login.
+
+### Known unverified
+- Nothing has been deployed. Build time, memory on Render, cold-start time and cost are unmeasured.
+- `X-Forwarded-For` behaviour behind Render's edge (see above).
+- That a free web service can reach the private service here: the docs say free web services can send private requests, not tested.
+- Live LLM calls (no key was available); the provider is tested only against mock transports.
+- Rate limiting is in memory per process, so limits are per instance.
+- The detector is AGPL-3.0 (see THIRD_PARTY_NOTICES.md).
 
 ## docker-compose
 ```bash
@@ -53,7 +92,7 @@ In compose, the backend image runs `alembic upgrade head` before starting and `A
 - The database URL is built in the backend from `POSTGRES_*`, so the password may contain any characters (`@ : / # %`).
 
 ## Notes
-- Expose only the frontend publicly. `BACKEND_URL` and `LLM_API_KEY` are server-side only.
+- Expose only the frontend publicly. `BACKEND_URL`, `BACKEND_HOSTPORT` and `LLM_API_KEY` are server-side only.
 - Set `CORS_ORIGINS` to the public frontend origin if the backend is exposed.
 - The frontend image runs `npm ci` and `npm run build` inside the image; both images built under Podman.
 - Compose requires `POSTGRES_PASSWORD` and `PROXY_SHARED_SECRET` (no defaults) and does not publish port 5432. Containers run as non-root users.

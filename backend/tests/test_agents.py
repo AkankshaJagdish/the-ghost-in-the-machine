@@ -153,6 +153,46 @@ def test_llm_provider_bad_json_falls_back():
     assert n.fallback
 
 
+def _llm_failure_case(transport, caplog):
+    objs = [obj("a", "sofa")]
+    ps = place_assets(objs, LIB, 0)
+    with caplog.at_level("DEBUG"):
+        n = run_narrative(objs, ps, LLMProvider(Settings(llm_api_key="sk-canary-123"), transport))
+    assert n.fallback and n.provider == "template"
+    assert check_narrative(n, objs, ps) == []
+    assert "sk-canary-123" not in caplog.text
+    assert "sk-canary-123" not in n.model_dump_json()
+
+
+def test_llm_http_500_falls_back(caplog):
+    _llm_failure_case(httpx.MockTransport(lambda r: httpx.Response(500, text="boom")), caplog)
+
+
+def test_llm_timeout_falls_back(caplog):
+    def handler(req):
+        raise httpx.ReadTimeout("slow", request=req)
+
+    _llm_failure_case(httpx.MockTransport(handler), caplog)
+
+
+def test_llm_malformed_envelope_falls_back(caplog):
+    _llm_failure_case(httpx.MockTransport(lambda r: httpx.Response(200, json={"unexpected": 1})), caplog)
+
+
+def test_llm_posts_chat_completions_under_base_url():
+    seen: list = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, str(req.url), json.loads(req.content)["model"]))
+        return httpx.Response(500)
+
+    objs = [obj("a", "sofa")]
+    ps = place_assets(objs, LIB, 0)
+    cfg = Settings(llm_api_key="k", llm_base_url="https://llm.example/v1/", llm_model="m-1")
+    run_narrative(objs, ps, LLMProvider(cfg, httpx.MockTransport(handler)))
+    assert seen == [("POST", "https://llm.example/v1/chat/completions", "m-1")]
+
+
 def test_llm_provider_requires_key():
     with pytest.raises(ValueError):
         LLMProvider(Settings())

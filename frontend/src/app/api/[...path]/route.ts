@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { clientIp } from "@/lib/clientIp";
+import { backendBase } from "@/lib/backendBase";
 import { BodyTooLargeError, maxBodyBytes, readCapped } from "@/lib/bodyLimit";
 
 export const dynamic = "force-dynamic";
@@ -12,8 +13,8 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   if (!ALLOWED.some((re) => re.test(joined))) {
     return Response.json({ detail: "Not found" }, { status: 404 });
   }
-  // Server-side only. Never prefixed with NEXT_PUBLIC_, so it is not shipped to the browser.
-  const base = (process.env.BACKEND_URL ?? "http://localhost:8000").replace(/\/$/, "");
+  // Server-side only (BACKEND_URL or BACKEND_HOSTPORT). Never prefixed with NEXT_PUBLIC_, so it is not shipped to the browser.
+  const base = backendBase();
   const headers = new Headers();
   const type = req.headers.get("content-type");
   if (type) headers.set("content-type", type);
