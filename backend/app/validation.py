@@ -65,9 +65,11 @@ def validate_image(data: bytes, settings: Settings) -> ValidatedImage:
         probe.verify()
         img = Image.open(io.BytesIO(data))
         img.load()
-        # Re-encode pixels only: drops EXIF and other metadata.
-        clean = Image.new("RGB", img.size)
-        clean.paste(img.convert("RGB"))
+        # Keep pixels only: drop EXIF and other metadata. convert() returns one new pixel buffer, so a large
+        # upload is held in memory twice (decoded original and this copy), not three times.
+        clean = img.convert("RGB")
+        clean.info = {}
+        del img, probe
     except UploadError:
         raise
     except Image.DecompressionBombError as exc:

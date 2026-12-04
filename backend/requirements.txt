@@ -7,4 +7,6 @@ psycopg[binary]>=3.1
 pillow>=10.3
 python-multipart>=0.0.9
 httpx>=0.27
-# Optional, not installed by default: onnxruntime or torch + a lightweight SAM checkpoint (see SAM_MODEL_PATH).
+# onnxruntime (CPU) runs the ONNX YOLO detector. torch + a SAM checkpoint stay optional (see SAM_MODEL_PATH).
+numpy==2.4.6
+onnxruntime==1.32.0

@@ -1,0 +1,6 @@
+# Dev-time only: used by scripts/export_onnx.py. Never installed in the deployed image.
+-r requirements-vision.txt
+ultralytics==8.4.226
+onnx==1.23.2
+onnxslim==0.1.99
+onnxruntime==1.32.0

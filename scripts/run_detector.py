@@ -19,13 +19,14 @@ from PIL import Image
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--detector", default="auto", choices=["auto", "sam", "yolo", "heuristic"]
+        "--detector", default="auto", choices=["auto", "sam", "yolo", "onnx", "heuristic"]
     )
     ap.add_argument("--yolo-model", default="")
+    ap.add_argument("--onnx-model", default="")
     ap.add_argument("--sam-model", default="")
     ap.add_argument("images", nargs="+")
     args = ap.parse_args()
-    det = build_detector(args.sam_model, args.detector, args.yolo_model)
+    det = build_detector(args.sam_model, args.detector, args.yolo_model, onnx_model_path=args.onnx_model)
     print(f"detector={det.name}")
     for path in args.images:
         with Image.open(path) as im:

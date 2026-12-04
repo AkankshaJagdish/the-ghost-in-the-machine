@@ -37,10 +37,16 @@ class ProxyAuthMiddleware:
             await self.app(scope, receive, send)
             return
         path, method = scope["path"], scope["method"]
-        if not path.startswith("/api/") or method == "OPTIONS" or (method == "GET" and path in EXEMPT_GET_PATHS):
+        given = dict(scope["headers"]).get(TOKEN_HEADER, b"")
+        if method == "GET" and path in EXEMPT_GET_PATHS:
+            # Open for platform probes. A valid token only unlocks the detailed /api/ready body.
+            if hmac.compare_digest(given, self.secret):
+                scope[TRUSTED_SCOPE_KEY] = True
             await self.app(scope, receive, send)
             return
-        given = dict(scope["headers"]).get(TOKEN_HEADER, b"")
+        if not path.startswith("/api/") or method == "OPTIONS":
+            await self.app(scope, receive, send)
+            return
         if not hmac.compare_digest(given, self.secret):
             response = JSONResponse(status_code=403, content={"detail": "Forbidden"})
             await response(scope, receive, send)
