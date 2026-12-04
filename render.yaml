@@ -34,9 +34,6 @@ services:
     dockerContext: ./backend
     dockerfilePath: ./backend/Dockerfile
     plan: free
-    # Public liveness probe. It reveals only {"status":"ok"}. Free web services have no preDeployCommand,
-    # so the image CMD runs `alembic upgrade head` (idempotent) before uvicorn.
-    healthCheckPath: /api/health
     envVars:
       - fromGroup: ghost-shared
       - key: PORT
