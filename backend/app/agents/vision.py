@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import random
+import threading
 from typing import Protocol
 
 from PIL import Image
@@ -115,6 +118,58 @@ class SamDetector:
         return out
 
 
+# COCO class names mapped onto the supported label set. COCO has no window, door, mirror, lamp,
+# painting or bookshelf class, so those labels are never produced by this detector.
+COCO_TO_LABEL: dict[str, str] = {
+    "couch": "sofa",
+    "chair": "chair",
+    "tv": "tv",
+    "bed": "bed",
+    "dining table": "table",
+}
+
+
+class YoloDetector:
+    """Real CPU object detector (Ultralytics YOLO, COCO classes) mapped to the Vision Agent
+    contract. Needs the optional deps in backend/requirements-vision.txt and a local weights file.
+    Weights are never downloaded at runtime."""
+
+    name = "yolo"
+
+    def __init__(self, weights: str, min_conf: float = 0.25) -> None:
+        if not weights or not os.path.isfile(weights):
+            raise DetectorUnavailableError("YOLO weights file not found")
+        try:
+            from ultralytics import YOLO  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise DetectorUnavailableError("ultralytics not installed") from exc
+        try:
+            self._model = YOLO(weights)
+        except Exception as exc:
+            raise DetectorUnavailableError("could not load YOLO weights") from exc
+        self._min_conf = min_conf
+        self.weights_path = weights
+        # One inference at a time bounds peak memory when requests arrive concurrently.
+        self._lock = threading.Lock()
+
+    def detect(self, image: Image.Image) -> list[DetectedObject]:
+        with self._lock:
+            result = self._model.predict(image.convert("RGB"), conf=self._min_conf, device="cpu", verbose=False)[0]
+        width, height = image.size
+        names = result.names
+        out: list[DetectedObject] = []
+        for box in result.boxes:
+            label = COCO_TO_LABEL.get(names[int(box.cls)])
+            if label is None:
+                continue
+            x1, y1, x2, y2 = (float(v) for v in box.xyxy[0])
+            w, h = min((x2 - x1) / width, 1.0), min((y2 - y1) / height, 1.0)
+            if w <= 0 or h <= 0:
+                continue
+            out.append(_obj(len(out), label, float(box.conf), x1 / width, y1 / height, w, h))
+        return sorted(out, key=lambda o: -o.confidence)[:12]
+
+
 def _label_from_geometry(x: float, y: float, w: float, h: float) -> str:
     aspect = w / h
     if y < 0.3 and aspect > 1.1:
@@ -132,13 +187,53 @@ def _label_from_geometry(x: float, y: float, w: float, h: float) -> str:
     return "lamp"
 
 
-def build_detector(sam_model_path: str = "") -> Detector:
-    if sam_model_path:
-        try:
+def build_detector(
+    sam_model_path: str = "", kind: str = "auto", yolo_model_path: str = "", strict: bool = False
+) -> Detector:
+    """kind: auto (SAM if a path is set, else YOLO if a path is set, else heuristic), sam, yolo, heuristic.
+    Unavailable detectors fall back to the heuristic stand-in with a warning. With strict and kind
+    yolo or sam, they raise DetectorUnavailableError instead so a deploy fails visibly."""
+    if kind not in ("auto", "sam", "yolo", "heuristic"):
+        log.warning("unknown DETECTOR %r (expected auto, sam, yolo or heuristic), using heuristic stand-in", kind)
+        return HeuristicDetector()
+    try:
+        if kind == "yolo" or (kind == "auto" and yolo_model_path and not sam_model_path):
+            return YoloDetector(yolo_model_path)
+        if kind == "sam" or (kind == "auto" and sam_model_path):
             return SamDetector(sam_model_path)
-        except DetectorUnavailableError as exc:
-            log.warning("SAM unavailable, using heuristic detector: %s", exc)
+    except DetectorUnavailableError as exc:
+        if strict and kind in ("yolo", "sam"):
+            raise
+        log.warning("%s detector unavailable, using heuristic stand-in: %s", kind, exc)
     return HeuristicDetector()
+
+
+def describe_detector(det: Detector) -> str:
+    """One line naming the detector and, when it has a weights file, its size and sha256 prefix."""
+    path = getattr(det, "weights_path", "")
+    if not path:
+        return f"detector loaded: {det.name}"
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return (
+        f"detector loaded: {det.name} weights={os.path.basename(path)} "
+        f"bytes={os.path.getsize(path)} sha256={digest.hexdigest()[:12]}"
+    )
+
+
+def warm_up(det: Detector, strict: bool = False) -> bool:
+    """Run one inference on a small synthetic image so load errors surface at boot and the first
+    request is not cold. Raises DetectorUnavailableError when strict, else logs and returns False."""
+    try:
+        det.detect(Image.new("RGB", (320, 240), (90, 80, 70)))
+    except Exception as exc:
+        if strict:
+            raise DetectorUnavailableError(f"warm-up inference failed: {type(exc).__name__}") from exc
+        log.warning("detector warm-up failed: %s", type(exc).__name__)
+        return False
+    return True
 
 
 def default_room(reason: str) -> VisionResult:

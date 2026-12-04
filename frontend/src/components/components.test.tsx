@@ -7,6 +7,7 @@ import { SceneView } from "@/components/SceneView";
 import { SoundToggle } from "@/components/SoundToggle";
 import { Upload } from "@/components/Upload";
 import { BeforeAfter } from "@/components/BeforeAfter";
+import { DEFAULT_SOURCE_URL, SiteFooter } from "@/components/SiteFooter";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -95,5 +96,22 @@ describe("SceneView", () => {
     expect(screen.queryByRole("application")).not.toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("button", { name: "sofa" })[0]!);
     expect(screen.getAllByText("Someone sat here a moment ago.").length).toBeGreaterThan(0);
+  });
+});
+
+describe("SiteFooter", () => {
+  it("links to the source code and names the AGPL component", () => {
+    vi.stubEnv("NEXT_PUBLIC_SOURCE_URL", "");
+    render(<SiteFooter />);
+    expect(screen.getByRole("link", { name: "Source code" })).toHaveAttribute("href", DEFAULT_SOURCE_URL);
+    expect(screen.getByText(/AGPL-3\.0/)).toBeInTheDocument();
+    vi.unstubAllEnvs();
+  });
+
+  it("uses NEXT_PUBLIC_SOURCE_URL when set", () => {
+    vi.stubEnv("NEXT_PUBLIC_SOURCE_URL", "https://example.org/src");
+    render(<SiteFooter />);
+    expect(screen.getByRole("link", { name: "Source code" })).toHaveAttribute("href", "https://example.org/src");
+    vi.unstubAllEnvs();
   });
 });

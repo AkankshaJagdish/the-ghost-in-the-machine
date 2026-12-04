@@ -14,25 +14,56 @@ services:
     # No published port: only the backend reaches the database, over the compose network.
   backend:
     build: ./backend
-    env_file:
-      - path: .env
-        required: false
     environment:
       # Schema comes from Alembic only (see backend/Dockerfile CMD), never from create_all.
       AUTO_CREATE_TABLES: "false"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-ghost}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ghost}
+      # Empty so a DATABASE_URL in .env cannot override the URL the app builds (and URL-encodes) from POSTGRES_*.
+      DATABASE_URL: ""
+      POSTGRES_HOST: db
+      POSTGRES_USER: ${POSTGRES_USER:-ghost}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ghost}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      SAM_MODEL_PATH: ${SAM_MODEL_PATH:-}
+      # DETECTOR, YOLO_MODEL_PATH and DETECTOR_STRICT are not set here on purpose: the production image
+      # defaults apply (detector yolo, weights baked in at /app/models/yolo11n.pt, strict startup).
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
+      GLOBAL_RATE_LIMIT_PER_MINUTE: ${GLOBAL_RATE_LIMIT_PER_MINUTE:-60}
+      PROXY_SHARED_SECRET: ${PROXY_SHARED_SECRET:?set PROXY_SHARED_SECRET in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      # Believe X-Forwarded-For only from the frontend container (fixed address below).
+      TRUSTED_PROXIES: 172.28.0.10/32
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - default
     ports:
-      - "8000:8000"
+      # Loopback only. Publishing on all interfaces would let callers reach the backend directly.
+      - "127.0.0.1:8000:8000"
   frontend:
     build: ./frontend
     environment:
       BACKEND_URL: http://backend:8000
+      PROXY_SHARED_SECRET: ${PROXY_SHARED_SECRET:?set PROXY_SHARED_SECRET in .env}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
+      # Set to 1 when a reverse proxy you control sits in front of the frontend.
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
     depends_on:
       - backend
+    networks:
+      default:
+        ipv4_address: 172.28.0.10
     ports:
       - "3000:3000"
+networks:
+  default:
+    ipam:
+      config:
+        # If this collides with another network, change it, the frontend ipv4_address and TRUSTED_PROXIES together.
+        - subnet: 172.28.0.0/24
 volumes:
   pgdata:

@@ -2,7 +2,7 @@
 PY ?= python3
 
 setup:
-	$(PY) -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
+	$(PY) -m venv .venv && .venv/bin/pip install -r backend/requirements-dev.txt
 	cd frontend && npm install
 
 lint:

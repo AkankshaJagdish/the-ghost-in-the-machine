@@ -15,3 +15,5 @@ uploads/
 *.pt
 *.pth
 *.tsbuildinfo
+test-results/
+playwright-report/

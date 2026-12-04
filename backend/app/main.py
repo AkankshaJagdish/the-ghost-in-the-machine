@@ -9,14 +9,23 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.agents.narrative import NarrativeProvider, build_provider
-from app.agents.vision import Detector, build_detector
+from app.agents.vision import Detector, build_detector, describe_detector, warm_up
 from app.config import Settings
 from app.crew.orchestrator import CrewResult, run_crew
 from app.db import Base, SceneRecord, StoryRecord, Upload, make_engine, make_session_factory
-from app.limits import OVERHEAD_BYTES, BodyLimitMiddleware, RateLimiter, RateLimitMiddleware
+from app.limits import (
+    OVERHEAD_BYTES,
+    BodyLimitMiddleware,
+    ProxyAuthMiddleware,
+    RateLimiter,
+    RateLimitMiddleware,
+    parse_trusted_proxies,
+)
 from app.schemas import HauntResponse
 from app.validation import UploadError, validate_image
 
@@ -43,7 +52,15 @@ def create_app(
     cfg = settings or Settings.from_env()
     engine = make_engine(cfg.database_url)
     factory = make_session_factory(engine)
-    det = detector or build_detector(cfg.sam_model_path)
+    if detector is None:
+        # In strict mode this raises, the process exits and the deploy fails visibly.
+        det = build_detector(cfg.sam_model_path, cfg.detector, cfg.yolo_model_path, strict=cfg.detector_strict)
+        if det.name != "heuristic":
+            warm_up(det, strict=cfg.detector_strict)
+        # The uvicorn logger has a handler at INFO, so this line shows in deploy logs.
+        logging.getLogger("uvicorn.error").info(describe_detector(det))
+    else:
+        det = detector
     prov = provider or build_provider(cfg)
 
     @asynccontextmanager
@@ -52,7 +69,13 @@ def create_app(
             Base.metadata.create_all(engine)
         yield
 
-    app = FastAPI(title="The Ghost in the Machine", lifespan=lifespan)
+    if not cfg.proxy_shared_secret:
+        logging.getLogger("uvicorn.error").warning(
+            "PROXY_SHARED_SECRET is empty: backend auth is off and any caller can name its own client address."
+        )
+    # /docs and /openapi.json sit outside /api/ and skip the token check, so hide them when auth is on.
+    docs_off = {"docs_url": None, "redoc_url": None, "openapi_url": None} if cfg.proxy_shared_secret else {}
+    app = FastAPI(title="The Ghost in the Machine", lifespan=lifespan, **docs_off)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -61,8 +84,16 @@ def create_app(
     )
     # Last added runs first: oversized bodies, then excess requests, are rejected before any parsing.
     limiter = RateLimiter(cfg.rate_limit_per_minute)
-    app.add_middleware(RateLimitMiddleware, limiter=limiter, trust_forwarded=cfg.trust_forwarded_for)
+    global_limiter = RateLimiter(cfg.global_rate_limit_per_minute) if cfg.global_rate_limit_per_minute > 0 else None
+    app.add_middleware(
+        RateLimitMiddleware,
+        limiter=limiter,
+        trusted_proxies=parse_trusted_proxies(cfg.trusted_proxies),
+        global_limiter=global_limiter,
+    )
     app.add_middleware(BodyLimitMiddleware, max_body=cfg.max_upload_bytes + OVERHEAD_BYTES)
+    # Outermost: callers without the shared secret are refused before anything else looks at them.
+    app.add_middleware(ProxyAuthMiddleware, secret=cfg.proxy_shared_secret)
 
     def get_db() -> Iterator[Session]:
         session = factory()
@@ -106,6 +137,24 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/ready")
+    def ready() -> JSONResponse:
+        """Readiness: the process is up and the database answers and has been migrated."""
+        try:
+            with engine.connect() as conn:
+                conn.execute(select(SceneRecord.id).limit(1))
+        except SQLAlchemyError as exc:
+            log.warning("readiness check failed: %s", type(exc).__name__)
+            return JSONResponse(status_code=503, content={"status": "unavailable"})
+        return JSONResponse(
+            content={
+                "status": "ready",
+                "detector": det.name,
+                "detector_loaded": det.name != "heuristic",
+                "strict": cfg.detector_strict,
+            }
+        )
 
     @app.post("/api/haunt", response_model=HauntResponse)
     def haunt(file: UploadFile = File(...), db: Session = Depends(get_db)) -> HauntResponse:
