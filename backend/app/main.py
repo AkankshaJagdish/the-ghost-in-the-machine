@@ -20,6 +20,7 @@ from app.crew.orchestrator import CrewResult, run_crew
 from app.db import Base, SceneRecord, StoryRecord, Upload, make_engine, make_session_factory
 from app.limits import (
     OVERHEAD_BYTES,
+    TRUSTED_SCOPE_KEY,
     BodyLimitMiddleware,
     ProxyAuthMiddleware,
     RateLimiter,
@@ -54,7 +55,13 @@ def create_app(
     factory = make_session_factory(engine)
     if detector is None:
         # In strict mode this raises, the process exits and the deploy fails visibly.
-        det = build_detector(cfg.sam_model_path, cfg.detector, cfg.yolo_model_path, strict=cfg.detector_strict)
+        det = build_detector(
+            cfg.sam_model_path,
+            cfg.detector,
+            cfg.yolo_model_path,
+            strict=cfg.detector_strict,
+            onnx_model_path=cfg.onnx_model_path,
+        )
         if det.name != "heuristic":
             warm_up(det, strict=cfg.detector_strict)
         # The uvicorn logger has a handler at INFO, so this line shows in deploy logs.
@@ -139,14 +146,18 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/api/ready")
-    def ready() -> JSONResponse:
-        """Readiness: the process is up and the database answers and has been migrated."""
+    def ready(request: Request) -> JSONResponse:
+        """Readiness: the process is up and the database answers and has been migrated. Detector details are
+        shown only without proxy auth (local use) or to a caller holding the shared secret, so a publicly
+        reachable backend reveals nothing beyond up or down."""
         try:
             with engine.connect() as conn:
                 conn.execute(select(SceneRecord.id).limit(1))
         except SQLAlchemyError as exc:
             log.warning("readiness check failed: %s", type(exc).__name__)
             return JSONResponse(status_code=503, content={"status": "unavailable"})
+        if cfg.proxy_shared_secret and not request.scope.get(TRUSTED_SCOPE_KEY):
+            return JSONResponse(content={"status": "ready"})
         return JSONResponse(
             content={
                 "status": "ready",

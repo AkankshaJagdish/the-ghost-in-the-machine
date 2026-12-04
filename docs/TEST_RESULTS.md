@@ -2,7 +2,75 @@
 
 Run in the development sandbox (Python 3.11, Node 22). Commands: `make lint test build PY=.venv/bin/python` and `python scripts/scan_secrets.py`.
 
-## Final regression (FEAT-004, production release)
+## Free deployment: ONNX detector and free Render Blueprint
+
+Run in the same sandbox (8 cores, 31 GB RAM, Podman 5.2.3, Python 3.11, Node 22, onnxruntime 1.32.0, numpy 2.4.6). Nothing here ran on Render.
+
+### ONNX vs torch YOLO (`scripts/compare_detectors.py`, same images, conf 0.25, the same COCO subset)
+Images are the two Wikimedia room photos used before (`dining_room.jpg`, `living_room.jpg`, in `/projects/sandbox/_w/img`; `dining_room.jpg` and `kitchen.jpg` are also in `backend/tests/fixtures`).
+
+| Image | torch | onnx | Matched objects, IoU | Difference |
+|---|---|---|---|---|
+| dining_room | 6 (4 chair, 2 table) | 5 | table 0.994, chair 0.968, chair 0.989, chair 0.977, table 0.988 | one chair at confidence 0.264 (threshold 0.25) is missing in ONNX. ONNX confidences differ by up to 0.09 |
+| living_room | 3 (tv, chair, sofa) | 3 | tv 0.993, chair 0.846, sofa 0.967 | none in labels or count |
+| kitchen | 0 (default room) | 0 (default room) | n/a | same flagged fallback |
+
+The differences come from resizing: Pillow bilinear (antialiased) in ONNX preprocessing against OpenCV bilinear in torch. Class labels, counts and bounding boxes agree except for the one borderline detection.
+
+### Memory, startup, latency (Podman, `localhost/ghost-backend:onnx`, Postgres 16 container, host network)
+Peak RSS is `VmHWM` of PID 1 (uvicorn, the whole backend process including onnxruntime and the psycopg client, not the Postgres server). Requests: 5 per image, then one maximum-size upload (4000x4000 px noise JPEG, 4.27 MB, the 16 MP cap).
+
+| Run | Cold start (run to `/api/health` 200, with Alembic on an empty DB) | After startup + warm-up | After normal photos | After max-size upload | Request median (960 px photo) | Max-size upload |
+|---|---|---|---|---|---|---|
+| no CPU limit | 3.6 s | 176 MB peak | 184 MB peak | **286 MB peak** (150 MB at rest after) | 0.13 s | 0.33 s |
+| `--cpus 0.1` (enforced) | 31.9 s | 176 MB | 184 MB | **286 MB peak** | 1.30 s | 3.50 s |
+| `--cpus 0.1`, `MAX_PIXELS=40000000`, 6300x6300 px 7.5 MB JPEG | 32.1 s | 176 MB | 184 MB | **476 MB peak** | 1.30 to 1.40 s | 6.60 s |
+
+- **Memory limit: not enforced.** The sandbox's cgroup v2 root exposes only `cpuset cpu pids`, with no `memory` controller. With `cgroups=disabled`, `--memory 100m` was accepted but a 300 MB allocation succeeded. With cgroups enabled, `--memory` fails (`opening file memory.max ... No such file or directory`). So no run was made under a real 512 MB limit. The numbers above are measured peak RSS, not an observed survive-under-limit.
+- **`--cpus 0.1` was enforced** (a 1.0 s CPU loop took 9.9 s wall; without the flag 1.0 s). That is a CFS quota. Render's free CPU share may behave differently.
+- **Judgement.** With the shipped `MAX_PIXELS=16000000`, the worst measured peak is 286 MB, about 226 MB (44%) under 512 MB. That is a reasonable margin for one request at a time, but not proven: concurrent max-size uploads were not measured (decode runs before the inference lock, so two simultaneous 16 MP uploads could add roughly another 100 MB), Render may count memory differently, and Render's kernel and page cache are not the sandbox's. With the old 40 MP cap the peak was 476 MB (36 MB headroom), which is not safe, so the image sets `MAX_PIXELS=16000000`. One memory fix made along the way: upload validation held three copies of the decoded image, now two (peak 344 MB to 286 MB at 16 MP).
+- Image size: 428 MB (torch image 1.74 GB). Runtime has no torch and no ultralytics (checked in the image: `find_spec` gives `None` for both). Strict startup with a missing model exits 1 with `DetectorUnavailableError`. The container runs as uid 999.
+
+### Passed
+| Check | Command | Result |
+|---|---|---|
+| Lint (Python) | `ruff check backend scripts` | All checks passed |
+| Lint, type check (frontend) | `npm run lint`, `npx tsc --noEmit` | Pass |
+| Python tests incl. Hypothesis | `pytest scripts`; `pytest backend/tests` | 18 passed; 107 passed, 1 skipped (was 92) |
+| New backend tests | `backend/tests/test_onnx_detector.py`, one new test in `test_api.py` | NMS, decode and letterbox maths, strict startup failure (missing and corrupt model), no heuristic fallback in strict mode, ONNX env settings, content dependence on `dining_room.jpg` vs `kitchen.jpg` with the real model, `/api/ready` detector fields only with the proxy token, 403 on a public backend without or with a wrong secret |
+| Frontend tests | `npm test` (vitest) | 11 files, 45 tests (was 43): 504 on upstream timeout, https backend URL and abort signal |
+| Production build | `npm run build` | Compiled |
+| Secret scan | `python scripts/scan_secrets.py` | OK |
+| Render Blueprint | `python scripts/check_render_blueprint.py` (free profile) and `... render.paid.yaml` (paid profile) | both OK against the published schema; free profile asserts only `type: web` and `plan: free`, no `pserv`, no pre-deploy command |
+| Whole make target | `make lint test build scan PY=.venv/bin/python` | Exit 0 |
+| Images | `podman build` backend (`ghost-backend:onnx`, sha256 of model checked at build, `-c constraints.txt`), frontend (via compose) | Built |
+| Compose stack on Postgres | `scripts/compose_smoke.sh` (`COMPOSE=podman-compose`, `SKIP_E2E=1`) | Exit 0. `/api/ready` through the proxy: `onnx`, loaded, strict. Anonymous backend `/api/ready`: `{"status":"ready"}`. Dining room: real detections `chair, table`; kitchen: flagged default room; 415 on a fake PNG; scene 200, unknown scene 404; Postgres `0001`, 3 scenes, 3 stories; scene survives down/up (Alembic rerun at head); rate limit 20 x 200, then 429 |
+| `scripts/verify_live.sh` against a local frontend and public-style backend (containers, host network, `SKIP_RATE=1`) | `verify_live.sh http://127.0.0.1:3000 http://127.0.0.1:8000` | ALL CHECKS PASSED, including: backend without secret 403 on `POST /api/haunt/default`, `POST /api/haunt`, `GET /api/scenes/abc`; wrong secret 403; `/docs` and `/openapi.json` 404; anonymous `/api/ready` has only `status` |
+| Playwright e2e | `local_e2e.sh` (uvicorn with `DETECTOR=onnx`, `next start`, Chrome at `/usr/local/bin/chrome`) | 10 passed (24 s) |
+| Real inference through the frontend proxy on two different images | compose smoke above and `bench_client.py` | dining room and living room give different real labels; kitchen gives the flagged default room |
+
+### Failed
+None.
+
+### Skipped
+| Item | Reason |
+|---|---|
+| One backend test | Opt-in live torch YOLO test (`test_yolo_live_two_images_differ`), needs `YOLO_MODEL_PATH` and `VISION_TEST_IMAGES` |
+| `scripts/verify_live.sh` rate-limit probe | `SKIP_RATE=1` locally: there is no Render edge, so the spoofed-header probe is not meaningful |
+
+### Blocked or not verified
+| Item | Detail |
+|---|---|
+| 512 MB memory enforcement | Not possible here (no memory cgroup controller). Peak RSS measured instead |
+| Render deployment, real cold start, real free CPU speed, real `X-Forwarded-For` | No Render credential. Not run |
+| Whether the Blueprint form accepts an empty `BACKEND_URL` | Not verifiable offline |
+| Render CLI `blueprints validate` | Needs CLI and login |
+| Torch image after the `requirements.txt` change (it now also installs `numpy==2.4.6` and `onnxruntime==1.32.0`) | `backend/Dockerfile.torch` was not rebuilt in this run |
+| Live LLM narrative, Kiro IDE, CLI, Web and Crew | Not available |
+| Concurrent max-size uploads | Not measured |
+| ONNX export reproducibility | Not byte-reproducible: two exports on this machine gave different sha256 (same size). The committed file and its recorded hash are the reference |
+
+## Earlier regression (FEAT-004, torch image, old Blueprint)
 
 Run on the final tree, no `.env` committed (a throwaway `.env` with random values was generated for the compose run and deleted; no values printed). Python 3.11 venv, Node 22, Next.js 15.5, Podman 5.2.3 with the sandbox workarounds in DEPLOYMENT.md.
 

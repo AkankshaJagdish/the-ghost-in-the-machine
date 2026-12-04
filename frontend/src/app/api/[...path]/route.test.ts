@@ -110,4 +110,18 @@ describe("proxy route", () => {
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("fetch failed");
   });
+
+  it("504s with a friendly message when the backend does not answer in time", async () => {
+    fetchMock.mockRejectedValue(new DOMException("timed out", "TimeoutError"));
+    const res = await GET(new Request("http://x/api/health") as never, ctx("health"));
+    expect(res.status).toBe(504);
+    expect((await res.json()).detail).toContain("waking up");
+  });
+
+  it("passes an abort signal and an https public backend URL through", async () => {
+    vi.stubEnv("BACKEND_URL", "https://ghost-backend.example.invalid/");
+    await GET(new Request("http://x/api/health") as never, ctx("health"));
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://ghost-backend.example.invalid/api/health");
+    expect(fetchMock.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal);
+  });
 });

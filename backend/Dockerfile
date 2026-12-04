@@ -1,39 +1,29 @@
+# Slim runtime image: ONNX Runtime CPU + the committed, sha256-checked YOLO11n ONNX model. No torch, no
+# ultralytics. The model is exported once by scripts/export_onnx.py (see docs/DEPLOYMENT.md).
+# YOLO11n and its ONNX export are AGPL-3.0 (see THIRD_PARTY_NOTICES.md). The heavy torch image is
+# backend/Dockerfile.torch (build with: -f backend/Dockerfile.torch backend).
 FROM python:3.11-slim
 WORKDIR /app
 
-# INSTALL_VISION=1 (default) builds the production image with the CPU YOLO11n detector (AGPL-3.0, see
-# THIRD_PARTY_NOTICES.md). For a small image without it use: --build-arg INSTALL_VISION=0 --build-arg DEFAULT_DETECTOR=heuristic
-ARG INSTALL_VISION=1
-ARG DEFAULT_DETECTOR=yolo
-ARG YOLO_WEIGHTS_URL=https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt
-ARG YOLO_WEIGHTS_SHA256=0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1
-ARG ULTRALYTICS_VERSION=8.4.226
+ARG ONNX_SHA256=d5fdebff03b010f04f7545c15d963d494336f2e9483be64a386e16473194b2d6
 
-COPY requirements.txt requirements-vision.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-RUN if [ "$INSTALL_VISION" = "1" ]; then \
-      pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch==2.15.0 torchvision==0.29.2 \
-      && pip install --no-cache-dir -r requirements-vision.txt \
-      && pip install --no-cache-dir --no-deps ultralytics==${ULTRALYTICS_VERSION} \
-      && mkdir -p /app/models \
-      && python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/app/models/yolo11n.pt')" "$YOLO_WEIGHTS_URL" \
-      && echo "$YOLO_WEIGHTS_SHA256  /app/models/yolo11n.pt" | sha256sum -c - ; \
-    fi
+COPY requirements.txt constraints.txt ./
+RUN pip install --no-cache-dir -c constraints.txt -r requirements.txt
 COPY . .
-RUN useradd --system --no-create-home ghost && chown -R ghost /app
+RUN echo "$ONNX_SHA256  /app/models/yolo11n.onnx" | sha256sum -c - \
+    && useradd --system --no-create-home ghost && chown -R ghost /app
 USER ghost
 
-# The weights are baked in and verified above. Strict mode makes a missing or broken detector stop the
-# process at startup instead of silently using the heuristic stand-in. Ultralytics is kept offline.
-ENV DETECTOR=${DEFAULT_DETECTOR} \
-    YOLO_MODEL_PATH=/app/models/yolo11n.pt \
+# Strict mode makes a missing or broken model stop the process at startup instead of silently using the
+# heuristic stand-in. MALLOC_ARENA_MAX keeps glibc from reserving a heap arena per thread.
+# MAX_PIXELS caps decoded upload size (memory); 16 MP is above any normal phone photo downscale target.
+ENV DETECTOR=onnx \
+    ONNX_MODEL_PATH=/app/models/yolo11n.onnx \
     DETECTOR_STRICT=true \
-    YOLO_CONFIG_DIR=/tmp/ultralytics \
-    MPLCONFIGDIR=/tmp/matplotlib \
-    YOLO_OFFLINE=true \
-    YOLO_AUTOINSTALL=false \
-    YOLO_VERBOSE=false \
-    PYTHONUNBUFFERED=1
-# Apply migrations, then serve. Compose sets AUTO_CREATE_TABLES=false so Alembic is the only schema path.
-# PORT is set by hosts such as Render; default 8000.
+    MAX_PIXELS=16000000 \
+    MALLOC_ARENA_MAX=2 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+# Free web services have no pre-deploy command, so migrations run at start. `alembic upgrade head` is
+# idempotent. PORT is set by hosts such as Render; default 8000.
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

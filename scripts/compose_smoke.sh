@@ -21,14 +21,15 @@ $COMPOSE build >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 echo "build ok"
 step "up"
 $COMPOSE up -d >/dev/null 2>&1
-for _ in $(seq 1 90); do curl -sf $BACK/api/ready >/dev/null && curl -sf $FRONT/ >/dev/null && break; sleep 2; done
+for _ in $(seq 1 90); do curl -sf $BACK/api/health >/dev/null && curl -sf $FRONT/ >/dev/null && break; sleep 2; done
 curl -sf $FRONT/ >/dev/null || { echo "stack not up"; $COMPOSE ps; $COMPOSE logs --tail 30; exit 1; }
 $COMPOSE ps
 
-step "health and readiness (backend on loopback)"
+step "health and readiness (anonymous on loopback, detail through the proxy that holds the secret)"
 curl -s -w ' %{http_code}\n' $BACK/api/health
-READY=$(curl -s $BACK/api/ready); echo "$READY"
-echo "$READY" | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["detector"]=="yolo" and d["detector_loaded"] is True,d;print("ready reports detector yolo: ok")' || { echo "FAIL: backend is not running the yolo detector"; FAIL=1; }
+echo "anonymous backend /api/ready: $(curl -s $BACK/api/ready)"
+READY=$(curl -s $FRONT/api/ready); echo "$READY"
+echo "$READY" | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["detector"]=="onnx" and d["detector_loaded"] is True,d;print("ready reports detector onnx: ok")' || { echo "FAIL: backend is not running the onnx detector"; FAIL=1; }
 
 step "networking"
 svc frontend wget -qO- http://backend:8000/api/health; echo " <- frontend container to backend:8000"
@@ -50,7 +51,7 @@ photo() { curl -s -F "file=@backend/tests/fixtures/$1;type=image/jpeg" $FRONT/ap
 D=$(photo dining_room.jpg); K=$(photo kitchen.jpg)
 echo "dining_room.jpg: $D"
 echo "kitchen.jpg:     $K"
-case "$D" in "False ["*) echo "dining_room: real yolo detections ok" ;; *) echo "FAIL: dining_room should not be a fallback"; FAIL=1 ;; esac
+case "$D" in "False ["*) echo "dining_room: real onnx detections ok" ;; *) echo "FAIL: dining_room should not be a fallback"; FAIL=1 ;; esac
 case "$K" in "True ["*) echo "kitchen: default room flagged as fallback ok" ;; *) echo "FAIL: kitchen should be flagged as fallback"; FAIL=1 ;; esac
 [ "$D" != "$K" ] || { echo "FAIL: two photos gave identical objects"; FAIL=1; }
 

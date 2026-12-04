@@ -28,7 +28,7 @@ Word counts are whitespace-separated tokens in the narration below, so they can 
 
 **2. 0:15 to 0:49: Upload the living room photo**
 
-> Here is a living room. A YOLO eleven nano model runs on the CPU inside our backend image. It finds the sofa, the chair and the television, and reports a confidence score for each. Then our Haunting Engine places effects on those objects, not at random. YOLO only knows five kinds of furniture, so we say that plainly: windows, doors and mirrors never come from detection. Everything you see here was found in this photo. Watch the labels, and the confidence scores, in the response.
+> Here is a living room. A YOLO eleven nano model, exported to ONNX, runs on the CPU inside our backend image. It finds the sofa, the chair and the television, and reports a confidence score for each. Then our Haunting Engine places effects on those objects, not at random. YOLO only knows five kinds of furniture, so we say that plainly: windows, doors and mirrors never come from detection. Everything you see here was found in this photo. Watch the labels, and the confidence scores, in the response.
 
 **3. 0:49 to 1:19: Orbit, click the TV, sound**
 
@@ -70,7 +70,7 @@ Word counts are whitespace-separated tokens in the narration below, so they can 
 Fixtures: use `backend/tests/fixtures` photos (dining room and kitchen) and a living room photo you have rights to. The kitchen photo yields the flagged default room.
 
 ## Fallback if the live site cold-starts
-<LIVE_URL> (once it exists) runs on a Render free-plan frontend that sleeps when idle, and the YOLO backend needs about 10 seconds to load its model after a restart.
+<LIVE_URL> (once it exists) runs on Render free-plan services that sleep after 15 idle minutes, so the first request can take about a minute while both wake up.
 
 1. Open <LIVE_URL> a few minutes before recording and run one upload to wake both services.
 2. If the first request is slow, cut the wait in editing or narrate over a loading state ("Summoning..."), and do not claim it is instant.

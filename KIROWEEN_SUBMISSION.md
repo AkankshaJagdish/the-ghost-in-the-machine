@@ -11,12 +11,12 @@ Upload a photo of a room. The app finds the furniture, places haunting effects o
 | Area | Status |
 |---|---|
 | Backend (FastAPI, five-stage pipeline, Alembic) and frontend (Next.js, Three.js) | VERIFIED: tests, lint, type check, production build, local smoke test (see [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md)) |
-| Real object detection | VERIFIED on CPU with YOLO11n on real room photos, and in the production backend image (peak RSS about 502 MB). Detects only sofa, chair, tv, bed and table; other photos fall back to a flagged default room |
+| Real object detection | VERIFIED on CPU with YOLO11n on real room photos, in the torch image (peak RSS about 502 MB) and in the slim ONNX production image (whole-backend peak RSS about 286 MB with a 16 MP upload; the 512 MB limit itself could not be enforced in the sandbox). Detects only sofa, chair, tv, bed and table; other photos fall back to a flagged default room |
 | PostgreSQL 16 and the compose stack | VERIFIED under Podman and podman-compose; not run with Docker itself |
 | Real browser (WebGL, keyboard, mobile viewport, reduced motion) | VERIFIED once: Playwright 10/10 on Chrome 151 with SwiftShader (FEAT-003). The final rerun could not launch Chrome in the sandbox (see TEST_RESULTS) |
 | Live LLM narrative | BLOCKED: no LLM credential. Template narrative is used; the API reports `story.provider` and `story.fallback` |
 | SAM detector class | NOT RUN |
-| Public HTTPS deployment | BLOCKED: no hosting credential. `render.yaml` is prepared (checked by `scripts/check_render_blueprint.py`, not applied on Render). Backend plan `1c-2g`. No URL exists |
+| Public HTTPS deployment | BLOCKED: no hosting credential. `render.yaml` is a prepared free-plan Blueprint (free web services and free Postgres only; checked by `scripts/check_render_blueprint.py`, not applied on Render). The paid private-service layout is `render.paid.yaml`. No URL exists |
 | Kiro IDE, CLI, Web and Crew integrations | NOT EXECUTED: none of these tools existed in the build sandbox |
 
 ## Kiro usage: what ran and what did not
@@ -55,4 +55,4 @@ Outline: [docs/DEMO_OUTLINE.md](docs/DEMO_OUTLINE.md). Timed script: [docs/DEMO_
 4. Push the branch and open the pull request.
 
 ## Licensing
-Repo files are MIT. The production backend image bundles Ultralytics YOLO and the `yolo11n.pt` weights (AGPL-3.0), so the combined image is conveyed under AGPL-3.0. Whether to relicense the whole repository is the owner's decision. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Repo files are MIT. The production backend image bundles the YOLO11n model exported to ONNX (a derivative of AGPL-3.0 weights) and runs it with MIT-licensed ONNX Runtime; the torch fallback image also bundles Ultralytics code. Treat the deployed backend as AGPL-3.0 material. Whether to relicense the whole repository is the owner's decision. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

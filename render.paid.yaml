@@ -1,0 +1,97 @@
+# PAID FALLBACK topology (not the default). Use only on a workspace with paid plans:
+#   backend = private service (pserv, plan 1c-2g) running the heavy torch image, frontend = free web service.
+# This is the file that failed on a free account with "Create private service ghost-backend (service type is
+# not available for this plan)". The default free deployment is render.yaml. To use this one, pick it as the
+# Blueprint path in Render and build the backend from backend/Dockerfile.torch (set dockerfilePath below).
+# Render Blueprint: CPU-only deployment, HTTPS terminated by Render on the frontend's onrender.com URL.
+# NOT deployed: no Render credential was present when this was written. See docs/DEPLOYMENT.md.
+# Every field used here is listed in https://render.com/docs/blueprint-spec (checked by scripts/check_render_blueprint.py).
+#
+# Layout: public frontend (web) -> private backend (pserv, no public URL) -> managed Postgres (private only).
+# All three resources use region oregon so they share one private network.
+#
+# Plans: the YOLO backend measured about 502 MB peak RSS, which does not fit 0.5c-512mb, so it uses 1c-2g
+# (a paid plan; check the Render dashboard for current prices). The frontend uses the free plan, which sleeps
+# when idle; use 0.5c-512mb for an always-on frontend. The free Postgres plan expires after a trial period;
+# use 0.1c-256mb or larger to keep data.
+databases:
+  - name: ghost-db
+    plan: free
+    region: oregon
+    postgresMajorVersion: "16"
+    databaseName: ghost
+    user: ghost
+    ipAllowList: []   # no external connections; only services on the private network
+
+envVarGroups:
+  - name: ghost-shared
+    envVars:
+      # Generated once by Render. The frontend sends it as x-ghost-proxy-token; the backend trusts the
+      # forwarded client address only from requests that carry it.
+      - key: PROXY_SHARED_SECRET
+        generateValue: true
+
+services:
+  - type: pserv
+    name: ghost-backend
+    runtime: docker
+    region: oregon
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile.torch
+    plan: 1c-2g
+    envVars:
+      - fromGroup: ghost-shared
+      - key: PORT
+        value: "8000"
+      # Schema comes from Alembic only (the image CMD runs `alembic upgrade head` before uvicorn).
+      - key: AUTO_CREATE_TABLES
+        value: "false"
+      # The app builds and URL-encodes the database URL from POSTGRES_*.
+      - key: POSTGRES_HOST
+        fromDatabase: { name: ghost-db, property: host }
+      - key: POSTGRES_PORT
+        fromDatabase: { name: ghost-db, property: port }
+      - key: POSTGRES_USER
+        fromDatabase: { name: ghost-db, property: user }
+      - key: POSTGRES_PASSWORD
+        fromDatabase: { name: ghost-db, property: password }
+      - key: POSTGRES_DB
+        fromDatabase: { name: ghost-db, property: database }
+      - key: MAX_UPLOAD_MB
+        value: "8"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: GLOBAL_RATE_LIMIT_PER_MINUTE
+        value: "120"
+      # Optional live narrative. Leave empty to keep the template narrative. Server side only.
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+
+  - type: web
+    name: ghost-frontend
+    runtime: docker
+    region: oregon
+    dockerContext: ./frontend
+    dockerfilePath: ./frontend/Dockerfile
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - fromGroup: ghost-shared
+      - key: PORT
+        value: "3000"
+      # host:port of the backend on the private network. The proxy adds http:// itself.
+      - key: BACKEND_HOSTPORT
+        fromService:
+          type: pserv
+          name: ghost-backend
+          property: hostport
+      - key: MAX_UPLOAD_MB
+        value: "8"
+      # Render's edge proxy sits in front of the frontend and sets X-Forwarded-For. The hop count is not
+      # documented by Render: verify it live with scripts/verify_live.sh (see docs/DEPLOYMENT.md).
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"

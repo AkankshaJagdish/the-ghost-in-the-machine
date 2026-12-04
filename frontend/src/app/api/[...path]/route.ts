@@ -7,6 +7,12 @@ export const dynamic = "force-dynamic";
 
 const ALLOWED = [/^health$/, /^ready$/, /^haunt$/, /^haunt\/default$/, /^scenes\/[A-Za-z0-9_-]{1,64}$/];
 
+// Upstream wait in ms (UPSTREAM_TIMEOUT_MS, default 120000). A spun-down free backend takes about a minute to wake.
+function upstreamTimeoutMs(): number {
+  const n = Number.parseInt(process.env.UPSTREAM_TIMEOUT_MS ?? "", 10);
+  return Number.isFinite(n) && n >= 1000 ? n : 120_000;
+}
+
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const { path } = await ctx.params;
   const joined = path.join("/");
@@ -37,6 +43,8 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
       headers,
       body,
       cache: "no-store",
+      // A free-tier backend that was spun down needs time to wake. Bound the wait instead of hanging forever.
+      signal: AbortSignal.timeout(upstreamTimeoutMs()),
     });
     return new Response(upstream.body, {
       status: upstream.status,
@@ -44,6 +52,9 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     });
   } catch (err) {
     if (err instanceof BodyTooLargeError) return Response.json({ detail: "Upload is too large" }, { status: 413 });
+    if ((err as { name?: string } | null)?.name === "TimeoutError") {
+      return Response.json({ detail: "The ghosts are still waking up. Try again in a minute." }, { status: 504 });
+    }
     return Response.json({ detail: "The haunted machinery is unreachable" }, { status: 502 });
   }
 }

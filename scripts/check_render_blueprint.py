@@ -4,6 +4,10 @@
 Two layers: (1) the JSON schema Render publishes (https://render.com/schema/render.yaml.json, vendored in
 scripts/data/), and (2) project rules: key allowlists, plan ids from the documented tables, no secret literals,
 shared region and env group. Usage: python scripts/check_render_blueprint.py [path/to/render.yaml]
+
+Profiles: render.yaml is checked as "free" (only type web with plan free, database plan free, no pserv, no
+pre-deploy command, backend health check set, BACKEND_URL entered by hand). render.paid.yaml (the documented
+paid fallback) is checked as "paid". Override with --profile free|paid.
 """
 
 from __future__ import annotations
@@ -59,8 +63,9 @@ def _env_entries(envvars: list, where: str, errors: list[str]) -> None:
                 errors.append(f"{where}: {key} bad fromService property")
 
 
-def check(doc: dict) -> list[str]:
+def check(doc: dict, profile: str = "free") -> list[str]:
     errors: list[str] = []
+    free = profile == "free"
     if set(doc) - TOP_KEYS:
         errors.append(f"unknown top-level keys {sorted(set(doc) - TOP_KEYS)}")
     services = doc.get("services", [])
@@ -77,6 +82,8 @@ def check(doc: dict) -> list[str]:
             errors.append(f"database {d.get('name')}: unknown keys {sorted(set(d) - DB_KEYS)}")
         if d.get("plan") not in DB_PLANS:
             errors.append(f"database {d.get('name')}: plan {d.get('plan')!r} not in documented table")
+        if free and d.get("plan") != "free":
+            errors.append(f"database {d.get('name')}: free profile requires plan free, got {d.get('plan')!r}")
         regions.add(d.get("region"))
         if d.get("ipAllowList") != []:
             errors.append("database must set ipAllowList: [] (private network only)")
@@ -85,6 +92,12 @@ def check(doc: dict) -> list[str]:
         n = s.get("name")
         if set(s) - SERVICE_KEYS:
             errors.append(f"service {n}: unknown keys {sorted(set(s) - SERVICE_KEYS)}")
+        if free and s.get("type") != "web":
+            errors.append(f"{n}: free profile allows only type web (pserv and workers are not free), got {s.get('type')!r}")
+        if free and s.get("plan") != "free":
+            errors.append(f"{n}: free profile requires plan free, got {s.get('plan')!r}")
+        if free and (s.get("type") == "web" and "healthCheckPath" not in s):
+            errors.append(f"{n}: web service needs healthCheckPath")
         if s.get("type") == "pserv":
             if "healthCheckPath" in s:
                 errors.append(f"{n}: healthCheckPath is for web services only")
@@ -113,8 +126,17 @@ def check(doc: dict) -> list[str]:
                              for e in shared.get("envVars", [])):
         errors.append("ghost-shared must generate PROXY_SHARED_SECRET")
     be = names.get("ghost-backend", {})
-    if be.get("plan") != BACKEND_MIN_PLAN and be.get("plan") not in PSERV_PLANS - {"0.5c-512mb"}:
+    if not free and be.get("plan") != BACKEND_MIN_PLAN and be.get("plan") not in PSERV_PLANS - {"0.5c-512mb"}:
         errors.append("ghost-backend plan too small for the YOLO detector")
+    if free:
+        fe_env = {e.get("key"): e for e in names.get("ghost-frontend", {}).get("envVars", [])}
+        if fe_env.get("BACKEND_URL", {}).get("sync") is not False:
+            errors.append("ghost-frontend must declare BACKEND_URL with sync: false (public https URL entered by hand)")
+        if "BACKEND_HOSTPORT" in fe_env:
+            errors.append("ghost-frontend must not use BACKEND_HOSTPORT: free services cannot reach private services")
+        for e in be.get("envVars", []):
+            if "fromService" in e:
+                errors.append("free backend must not be referenced over the private network")
     bkeys = {e.get("key") for e in be.get("envVars", [])}
     if not {"LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"} <= bkeys:
         errors.append("backend must declare LLM_API_KEY, LLM_BASE_URL, LLM_MODEL")
@@ -134,12 +156,19 @@ def schema_errors(doc: dict) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    path = Path(argv[1]) if len(argv) > 1 else ROOT / "render.yaml"
+    args = [a for a in argv[1:] if not a.startswith("--")]
+    path = Path(args[0]) if args else ROOT / "render.yaml"
+    profile = "paid" if path.name == "render.paid.yaml" else "free"
+    for i, a in enumerate(argv):
+        if a == "--profile" and i + 1 < len(argv):
+            profile = argv[i + 1]
+            args = [x for x in args if x != profile]
+            path = Path(args[0]) if args else path
     doc = yaml.safe_load(path.read_text())
-    errors = check(doc) + schema_errors(doc)
+    errors = check(doc, profile) + schema_errors(doc)
     for e in errors:
         print("FAIL", e)
-    print("render.yaml: OK" if not errors else f"render.yaml: {len(errors)} problem(s)")
+    print(f"{path.name} ({profile}): OK" if not errors else f"{path.name} ({profile}): {len(errors)} problem(s)")
     return 1 if errors else 0
 
 

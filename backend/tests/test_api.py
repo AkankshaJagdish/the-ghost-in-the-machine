@@ -301,3 +301,16 @@ def test_docs_hidden_when_secret_set_and_shown_otherwise():
 
 def test_secret_not_in_settings_repr():
     assert SECRET not in repr(Settings(proxy_shared_secret=SECRET))
+
+
+def test_public_backend_rejects_api_without_secret_and_hides_ready_details():
+    cfg = Settings(database_url="sqlite://", proxy_shared_secret="topsecret")
+    with TestClient(create_app(cfg)) as c:
+        assert c.post("/api/haunt/default").status_code == 403
+        assert c.post("/api/haunt/default", headers={"x-ghost-proxy-token": "wrong"}).status_code == 403
+        assert c.get("/api/scenes/abc").status_code == 403
+        assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404
+        assert c.get("/api/health").json() == {"status": "ok"}
+        assert c.get("/api/ready").json() == {"status": "ready"}
+        ok = c.post("/api/haunt/default", headers={"x-ghost-proxy-token": "topsecret"})
+        assert ok.status_code == 200

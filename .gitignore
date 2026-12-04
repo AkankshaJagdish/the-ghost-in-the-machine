@@ -17,3 +17,5 @@ uploads/
 *.tsbuildinfo
 test-results/
 playwright-report/
+# The verified YOLO11n ONNX model is committed on purpose (backend/Dockerfile checks its sha256).
+!backend/models/yolo11n.onnx

@@ -27,8 +27,9 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       SAM_MODEL_PATH: ${SAM_MODEL_PATH:-}
-      # DETECTOR, YOLO_MODEL_PATH and DETECTOR_STRICT are not set here on purpose: the production image
-      # defaults apply (detector yolo, weights baked in at /app/models/yolo11n.pt, strict startup).
+      # DETECTOR, ONNX_MODEL_PATH and DETECTOR_STRICT are not set here on purpose: the production image
+      # defaults apply (detector onnx, model baked in at /app/models/yolo11n.onnx, strict startup).
+      # For the torch image use: build: {context: ./backend, dockerfile: Dockerfile.torch}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
       GLOBAL_RATE_LIMIT_PER_MINUTE: ${GLOBAL_RATE_LIMIT_PER_MINUTE:-60}

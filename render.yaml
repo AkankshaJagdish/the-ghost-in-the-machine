@@ -1,14 +1,14 @@
-# Render Blueprint: CPU-only deployment, HTTPS terminated by Render on the frontend's onrender.com URL.
-# NOT deployed: no Render credential was present when this was written. See docs/DEPLOYMENT.md.
-# Every field used here is listed in https://render.com/docs/blueprint-spec (checked by scripts/check_render_blueprint.py).
-#
-# Layout: public frontend (web) -> private backend (pserv, no public URL) -> managed Postgres (private only).
-# All three resources use region oregon so they share one private network.
-#
-# Plans: the YOLO backend measured about 502 MB peak RSS, which does not fit 0.5c-512mb, so it uses 1c-2g
-# (a paid plan; check the Render dashboard for current prices). The frontend uses the free plan, which sleeps
-# when idle; use 0.5c-512mb for an always-on frontend. The free Postgres plan expires after a trial period;
-# use 0.1c-256mb or larger to keep data.
+# Render Blueprint, FREE topology: nothing here needs a paid plan or a card.
+#   ghost-frontend (free web)  --HTTPS, x-ghost-proxy-token-->  ghost-backend (free web, public URL)
+#   ghost-backend  --private network-->  ghost-db (free Postgres)
+# Why the backend is a public web service: free web services cannot receive private network traffic, and
+# private services (pserv) are not available on the free plan. The backend therefore has a public onrender.com
+# URL and every /api route (except GET /api/health and a minimal GET /api/ready) needs PROXY_SHARED_SECRET.
+# The ONNX CPU detector keeps the backend inside the free 512 MB (see docs/TEST_RESULTS.md).
+# Limits (https://render.com/docs/free): spins down after 15 min idle (about 1 min to wake), 750 free
+# instance hours per workspace per month, one free Postgres per workspace, 1 GB, expires 30 days after creation.
+# Paid fallback (pserv + torch image): render.paid.yaml. Fields are checked by scripts/check_render_blueprint.py.
+# NOT deployed by the author: no Render credential was available. See docs/DEPLOYMENT.md.
 databases:
   - name: ghost-db
     plan: free
@@ -16,18 +16,18 @@ databases:
     postgresMajorVersion: "16"
     databaseName: ghost
     user: ghost
-    ipAllowList: []   # no external connections; only services on the private network
+    ipAllowList: []   # no external connections; only services in the same region reach it privately
 
 envVarGroups:
   - name: ghost-shared
     envVars:
-      # Generated once by Render. The frontend sends it as x-ghost-proxy-token; the backend trusts the
-      # forwarded client address only from requests that carry it.
+      # Generated once by Render. The frontend sends it as x-ghost-proxy-token; the backend refuses /api
+      # routes without it and trusts the forwarded client address only from requests that carry it.
       - key: PROXY_SHARED_SECRET
         generateValue: true
 
 services:
-  - type: pserv
+  - type: web
     name: ghost-backend
     runtime: docker
     region: oregon
@@ -38,7 +38,6 @@ services:
       - fromGroup: ghost-shared
       - key: PORT
         value: "8000"
-      # Schema comes from Alembic only (the image CMD runs `alembic upgrade head` before uvicorn).
       - key: AUTO_CREATE_TABLES
         value: "false"
       # The app builds and URL-encodes the database URL from POSTGRES_*.
@@ -78,15 +77,16 @@ services:
       - fromGroup: ghost-shared
       - key: PORT
         value: "3000"
-      # host:port of the backend on the private network. The proxy adds http:// itself.
-      - key: BACKEND_HOSTPORT
-        fromService:
-          type: pserv
-          name: ghost-backend
-          property: hostport
+      # Full https:// URL of ghost-backend, for example the onrender.com URL shown on its page in the
+      # dashboard. Render offers no Blueprint property for a public URL, so it is entered by hand (step 4 in
+      # docs/DEPLOYMENT.md). Do not invent it.
+      - key: BACKEND_URL
+        sync: false
       - key: MAX_UPLOAD_MB
         value: "8"
-      # Render's edge proxy sits in front of the frontend and sets X-Forwarded-For. The hop count is not
-      # documented by Render: verify it live with scripts/verify_live.sh (see docs/DEPLOYMENT.md).
+      # How long the proxy waits for a spun-down backend to wake before answering 504.
+      - key: UPSTREAM_TIMEOUT_MS
+        value: "120000"
+      # One Render edge proxy in front of the frontend. Not documented by Render: verify with scripts/verify_live.sh.
       - key: TRUSTED_PROXY_HOPS
         value: "1"
